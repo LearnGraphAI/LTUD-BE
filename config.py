@@ -34,6 +34,22 @@ class Config:
     SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "LearnGraph")
     SMTP_TIMEOUT_SECONDS = int(os.getenv("SMTP_TIMEOUT_SECONDS", "10"))
 
+    AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:5001").rstrip("/")
+    AI_INTERNAL_API_KEY = os.getenv("AI_INTERNAL_API_KEY", "")
+    AI_SERVICE_TIMEOUT_SECONDS = int(os.getenv("AI_SERVICE_TIMEOUT_SECONDS", "90"))
+    AI_PDF_TIMEOUT_SECONDS = int(os.getenv("AI_PDF_TIMEOUT_SECONDS", "180"))
+
+    R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "").strip()
+    R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "").strip()
+    R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+    R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "").strip()
+    R2_ENDPOINT_URL = os.getenv("R2_ENDPOINT_URL", "").strip().rstrip("/")
+    R2_REGION = os.getenv("R2_REGION", "auto").strip() or "auto"
+    R2_PRESIGN_UPLOAD_EXPIRES_SECONDS = int(os.getenv("R2_PRESIGN_UPLOAD_EXPIRES_SECONDS", "300"))
+    R2_PRESIGN_DOWNLOAD_EXPIRES_SECONDS = int(os.getenv("R2_PRESIGN_DOWNLOAD_EXPIRES_SECONDS", "900"))
+    MAX_SCAN_IMAGE_SIZE_BYTES = int(os.getenv("MAX_SCAN_IMAGE_SIZE_BYTES", str(5 * 1024 * 1024)))
+    MAX_SCAN_PDF_SIZE_BYTES = int(os.getenv("MAX_SCAN_PDF_SIZE_BYTES", str(20 * 1024 * 1024)))
+
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL",
         "sqlite:///app.db"

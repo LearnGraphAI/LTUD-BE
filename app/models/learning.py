@@ -36,7 +36,10 @@ class DocumentScan(db.Model):
     id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
     subject_id = db.Column(BIGINT_ID, db.ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
     title = db.Column(db.Text, nullable=False)
-    image_path = db.Column(db.Text, nullable=False)
+    storage_key = db.Column(db.Text, nullable=False)
+    mime_type = db.Column(db.Text, nullable=False, default="image/jpeg", server_default="image/jpeg")
+    file_size_bytes = db.Column(db.BigInteger, nullable=True)
+    original_filename = db.Column(db.Text, nullable=True)
     extracted_markdown = db.Column(db.Text, nullable=True)
     status = db.Column(db.Text, nullable=False, default="PENDING", server_default="PENDING")
     created_at = db.Column(TIMESTAMP, nullable=False)
@@ -63,9 +66,28 @@ class ConceptNode(db.Model):
     mastery_score = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     pos_x = db.Column(db.Float, nullable=False, default=0.0, server_default="0.0")
     pos_y = db.Column(db.Float, nullable=False, default=0.0, server_default="0.0")
+    pos_z = db.Column(db.Float, nullable=False, default=0.5, server_default="0.5")
     last_reviewed_at = db.Column(TIMESTAMP, nullable=True)
     next_review_at = db.Column(TIMESTAMP, nullable=True)
     created_at = db.Column(TIMESTAMP, nullable=False)
+
+
+class ConceptEdge(db.Model):
+    __tablename__ = "concept_edges"
+    __table_args__ = (
+        db.CheckConstraint("relation_type IN ('PREREQUISITE', 'PART_OF', 'RELATED')", name="concept_edges_relation_type_check"),
+        db.CheckConstraint("source_node_id != target_node_id", name="concept_edges_no_self_loop_check"),
+        db.UniqueConstraint("source_node_id", "target_node_id", "relation_type", name="uq_concept_edges_triplet"),
+        db.Index("idx_edges_subject", "subject_id"),
+        db.Index("idx_edges_target", "target_node_id"),
+    )
+
+    id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
+    subject_id = db.Column(BIGINT_ID, db.ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
+    source_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
+    target_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
+    relation_type = db.Column(db.Text, nullable=False, default="PREREQUISITE", server_default="PREREQUISITE")
+    weight = db.Column(db.Float, nullable=False, default=1.0, server_default="1.0")
 class DiagnosticQuestion(db.Model):
     __tablename__ = "diagnostic_questions"
     __table_args__ = (

@@ -93,14 +93,14 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
             DocumentScan(
                 subject_id=math_subject["id"],
                 title="Lecture 1",
-                image_path="scans/l1.png",
+                storage_key="scans/l1.png",
                 status="COMPLETED",
                 created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             DocumentScan(
                 subject_id=math_subject["id"],
                 title="Lecture 2",
-                image_path="scans/l2.png",
+                storage_key="scans/l2.png",
                 status="PENDING",
                 created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
