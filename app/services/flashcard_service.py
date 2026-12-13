@@ -1,11 +1,9 @@
-import time
+from datetime import datetime, timedelta
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.flashcard import Flashcard
 from app.repositories.flashcard_repository import FlashcardRepository
-
-
-DAY_MS = 86_400_000
+from app.utils.datetime_utils import utc_now, iso_utc
 
 
 class FlashcardServiceError(Exception):
@@ -16,17 +14,13 @@ class FlashcardServiceError(Exception):
         self.errors = errors
 
 
-def now_ms() -> int:
-    return int(time.time() * 1000)
-
-
 def apply_sm2(
     repetitions: int,
     interval_days: int,
     ease_factor: float,
     lapses: int,
     quality: int,
-    reviewed_at_ms: int,
+    reviewed_at: datetime,
 ) -> dict:
     """Compute next SM-2 repetition state for quality rating 0..5."""
     if quality < 3:
@@ -50,9 +44,9 @@ def apply_sm2(
         "interval_days": new_interval,
         "ease_factor": new_ease,
         "lapses": new_lapses,
-        "last_reviewed_at": reviewed_at_ms,
-        "next_review_at": reviewed_at_ms + new_interval * DAY_MS,
-        "updated_at": reviewed_at_ms,
+        "last_reviewed_at": reviewed_at,
+        "next_review_at": reviewed_at + timedelta(days=new_interval),
+        "updated_at": reviewed_at,
     }
 
 
@@ -96,7 +90,7 @@ class FlashcardService:
                     {"node_id": ["Concept node does not belong to the selected subject"]},
                 )
 
-        current_ms = now_ms()
+        current_time = utc_now()
         card = Flashcard(
             user_id=actor_id,
             subject_id=subject_id,
@@ -110,9 +104,9 @@ class FlashcardService:
             ease_factor=2.5,
             lapses=0,
             last_reviewed_at=None,
-            next_review_at=current_ms,
-            created_at=current_ms,
-            updated_at=current_ms,
+            next_review_at=current_time,
+            created_at=current_time,
+            updated_at=current_time,
         )
         try:
             FlashcardRepository.add(card)
@@ -150,10 +144,10 @@ class FlashcardService:
     ) -> tuple[list[Flashcard], dict]:
         if subject_id is not None:
             FlashcardService._require_owned_subject(subject_id, actor_id)
-        current_ms = now_ms()
+        current_time = utc_now()
         rows, total = FlashcardRepository.list_due(
             user_id=actor_id,
-            now_ms=current_ms,
+            now=current_time,
             offset=(page - 1) * limit,
             limit=limit,
             subject_id=subject_id,
@@ -175,7 +169,7 @@ class FlashcardService:
             ease_factor=card.ease_factor,
             lapses=card.lapses,
             quality=quality,
-            reviewed_at_ms=now_ms(),
+            reviewed_at=utc_now(),
         )
         for key, val in updated.items():
             setattr(card, key, val)
@@ -192,6 +186,6 @@ class FlashcardService:
             "new_interval_days": card.interval_days,
             "ease_factor": card.ease_factor,
             "repetitions": card.repetitions,
-            "next_review_at": card.next_review_at,
+            "next_review_at": iso_utc(card.next_review_at),
         }
         return card, review_summary

@@ -5,13 +5,13 @@ CREATE TABLE users (
     full_name TEXT NOT NULL,
     email TEXT UNIQUE,
     password_hash TEXT,
-    email_verified_at BIGINT,
+    email_verified_at TIMESTAMPTZ,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
     avatar_url TEXT,
     university TEXT,
     major TEXT,
     auth_provider TEXT NOT NULL DEFAULT 'GUEST',
-    created_at BIGINT NOT NULL
+    created_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE UNIQUE INDEX uq_users_email_normalized ON users (lower(trim(email))) WHERE email IS NOT NULL;
@@ -26,12 +26,12 @@ CREATE TABLE otp_challenges (
     pending_password_hash TEXT,
     pending_university TEXT,
     pending_major TEXT,
-    created_at BIGINT NOT NULL,
-    expires_at BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
     failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
     delivery_status TEXT NOT NULL CHECK (delivery_status IN ('PENDING', 'SENT', 'FAILED', 'DUMMY')),
-    consumed_at BIGINT,
-    revoked_at BIGINT,
+    consumed_at TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ,
     CHECK (expires_at > created_at),
     CHECK (email = lower(trim(email)))
 );
@@ -44,9 +44,9 @@ CREATE TABLE password_reset_grants (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     challenge_id TEXT NOT NULL UNIQUE REFERENCES otp_challenges(challenge_id) ON DELETE CASCADE,
     auth_version INTEGER NOT NULL,
-    expires_at BIGINT NOT NULL,
-    consumed_at BIGINT,
-    revoked_at BIGINT
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ
 );
 CREATE INDEX idx_reset_grants_user ON password_reset_grants(user_id);
 CREATE INDEX idx_reset_grants_expiry ON password_reset_grants(expires_at);
@@ -56,17 +56,17 @@ CREATE TABLE auth_sessions (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     refresh_jti TEXT NOT NULL UNIQUE,
     auth_version INTEGER NOT NULL,
-    expires_at BIGINT NOT NULL,
-    revoked_at BIGINT
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ
 );
 CREATE INDEX idx_auth_sessions_user ON auth_sessions(user_id);
 CREATE INDEX idx_auth_sessions_expiry ON auth_sessions(expires_at);
 
 CREATE TABLE auth_rate_limits (
     bucket_key TEXT PRIMARY KEY,
-    window_start BIGINT NOT NULL,
+    window_start TIMESTAMPTZ NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-    expires_at BIGINT NOT NULL
+    expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_auth_rate_expiry ON auth_rate_limits(expires_at);
 
@@ -78,8 +78,8 @@ CREATE TABLE subjects (
     description TEXT,
     color_hex TEXT NOT NULL DEFAULT '#4F46E5',
     coverage_percent INTEGER NOT NULL DEFAULT 0 CHECK (coverage_percent BETWEEN 0 AND 100),
-    created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -90,7 +90,7 @@ CREATE TABLE document_scans (
     image_path TEXT NOT NULL,
     extracted_markdown TEXT,
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')),
-    created_at BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
 
@@ -107,9 +107,9 @@ CREATE TABLE concept_nodes (
     mastery_score INTEGER NOT NULL DEFAULT 0 CHECK (mastery_score BETWEEN 0 AND 100),
     pos_x DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    last_reviewed_at BIGINT,
-    next_review_at BIGINT,
-    created_at BIGINT NOT NULL,
+    last_reviewed_at TIMESTAMPTZ,
+    next_review_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL,
     UNIQUE (subject_id, canonical_key),
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY (document_id) REFERENCES document_scans(id) ON DELETE SET NULL
@@ -150,7 +150,7 @@ CREATE TABLE quiz_attempts (
     is_correct BOOLEAN NOT NULL,
     ai_feedback TEXT,
     root_cause_node_id BIGINT,
-    timestamp BIGINT NOT NULL,
+    timestamp TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (node_id) REFERENCES concept_nodes(id) ON DELETE CASCADE,
     FOREIGN KEY (question_id) REFERENCES diagnostic_questions(id) ON DELETE CASCADE,
     FOREIGN KEY (root_cause_node_id) REFERENCES concept_nodes(id) ON DELETE SET NULL
@@ -163,8 +163,8 @@ CREATE TABLE study_sessions (
     duration_minutes INTEGER NOT NULL DEFAULT 15,
     lesson_content_json JSONB NOT NULL,
     is_completed BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at BIGINT NOT NULL,
-    completed_at BIGINT,
+    created_at TIMESTAMPTZ NOT NULL,
+    completed_at TIMESTAMPTZ,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
 
@@ -181,10 +181,10 @@ CREATE TABLE flashcards (
     interval_days INTEGER NOT NULL DEFAULT 0 CHECK (interval_days >= 0),
     ease_factor DOUBLE PRECISION NOT NULL DEFAULT 2.5 CHECK (ease_factor >= 1.3),
     lapses INTEGER NOT NULL DEFAULT 0 CHECK (lapses >= 0),
-    last_reviewed_at BIGINT,
-    next_review_at BIGINT NOT NULL,
-    created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL,
+    last_reviewed_at TIMESTAMPTZ,
+    next_review_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY (node_id) REFERENCES concept_nodes(id) ON DELETE SET NULL

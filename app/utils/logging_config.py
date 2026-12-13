@@ -4,7 +4,7 @@ import sys
 import time
 import uuid
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timezone
 
 from flask import g, request
 from flask.logging import default_handler
@@ -31,7 +31,7 @@ class ConsoleFormatter(logging.Formatter):
         self.color = color
 
     def format(self, record):
-        timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = datetime.fromtimestamp(record.created, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         level = record.levelname
         if self.color:
             level = f"{self.COLORS.get(level, '')}{level}\033[0m"

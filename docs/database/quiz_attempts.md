@@ -5,7 +5,7 @@
 - Physical table: `public.quiz_attempts`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`QuizAttempt`).
-- Migration revision: not established.
+- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
@@ -22,7 +22,7 @@ CREATE TABLE quiz_attempts (
     is_correct BOOLEAN NOT NULL,
     ai_feedback TEXT,
     root_cause_node_id BIGINT,
-    timestamp BIGINT NOT NULL,
+    timestamp TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (node_id) REFERENCES concept_nodes(id) ON DELETE CASCADE,
     FOREIGN KEY (question_id) REFERENCES diagnostic_questions(id) ON DELETE CASCADE,
     FOREIGN KEY (root_cause_node_id) REFERENCES concept_nodes(id) ON DELETE SET NULL
@@ -50,5 +50,5 @@ CREATE INDEX idx_attempts_node_time ON quiz_attempts(node_id, timestamp DESC);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

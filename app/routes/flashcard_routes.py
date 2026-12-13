@@ -83,7 +83,7 @@ def create_flashcard():
             difficulty: {type: integer, enum: [1, 2, 3], default: 2}
             is_suspended: {type: boolean, default: false}
     responses:
-      201: {description: Flashcard created, schema: {$ref: '#/definitions/Envelope'}}
+      201: {description: Flashcard created, schema: {$ref: '#/definitions/FlashcardEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
@@ -111,7 +111,7 @@ def list_flashcards():
       - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
       - {name: limit, in: query, type: integer, required: false, default: 20, minimum: 1, maximum: 100}
     responses:
-      200: {description: Paginated flashcards, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Paginated flashcards, schema: {$ref: '#/definitions/FlashcardListEnvelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Subject not found, schema: {$ref: '#/definitions/Envelope'}}
@@ -141,7 +141,7 @@ def list_due_reviews():
       - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
       - {name: limit, in: query, type: integer, required: false, default: 20, minimum: 1, maximum: 100}
     responses:
-      200: {description: Paginated due flashcards, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Paginated due flashcards, schema: {$ref: '#/definitions/FlashcardListEnvelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Subject not found, schema: {$ref: '#/definitions/Envelope'}}
@@ -177,7 +177,7 @@ def submit_review(flashcard_id: int):
           properties:
             quality: {type: integer, minimum: 0, maximum: 5, description: SM-2 recall quality rating 0-5}
     responses:
-      200: {description: Updated flashcard and SM-2 summary, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Updated flashcard and SM-2 summary, schema: {$ref: '#/definitions/ReviewSubmitEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Flashcard belongs to another user, schema: {$ref: '#/definitions/Envelope'}}

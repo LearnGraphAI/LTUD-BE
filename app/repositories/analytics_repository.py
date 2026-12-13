@@ -1,4 +1,6 @@
 from sqlalchemy import case, func, or_, select
+from datetime import datetime
+from app.utils.datetime_utils import iso_utc
 
 from app.extensions import db
 from app.models.learning import (
@@ -32,7 +34,7 @@ class AnalyticsRepository:
         return int(row[0]), int(row[1])
 
     @staticmethod
-    def activity_timestamps(user_id: str, subject_id: int | None = None) -> list[int]:
+    def activity_timestamps(user_id: str, subject_id: int | None = None) -> list[datetime]:
         session_filters = [Subject.user_id == user_id, StudySession.is_completed.is_(True)]
         attempt_filters = [Subject.user_id == user_id]
         node_filters = [Subject.user_id == user_id, ConceptNode.last_reviewed_at.isnot(None)]
@@ -60,7 +62,7 @@ class AnalyticsRepository:
             .where(*node_filters)
         ).scalars().all()
 
-        return [int(ts) for ts in (*session_ts, *attempt_ts, *review_ts) if ts is not None]
+        return [ts for ts in (*session_ts, *attempt_ts, *review_ts) if ts is not None]
 
     @staticmethod
     def concept_nodes_for_user(user_id: str, subject_id: int | None = None) -> list[ConceptNode]:
@@ -187,7 +189,7 @@ class AnalyticsRepository:
                 "subject_name": subject_name,
                 "title": doc.title,
                 "status": doc.status,
-                "created_at": doc.created_at,
+                "created_at": iso_utc(doc.created_at),
             }
             for doc, subject_name in rows
         ]

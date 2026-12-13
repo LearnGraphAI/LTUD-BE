@@ -5,11 +5,11 @@
 - Physical table: `public.users`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/user.py`.
-- Migration revision: none; direct clean Docker initialization per owner instruction.
+- Migration revision: `0002_timestamptz` after reviewed `0001_baseline` stamp.
 
 ## Purpose and invariants
 
-Stores guest and verified EMAIL account profiles. Timestamps are BIGINT Unix epoch milliseconds. Never use a shared guest_local identity for multiple remote users. Private fields are excluded from user serialization.
+Stores guest and verified EMAIL account profiles. Timestamps are TIMESTAMPTZ UTC instants. Never use a shared guest_local identity for multiple remote users. Private fields are excluded from user serialization.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -19,13 +19,13 @@ CREATE TABLE users (
     full_name TEXT NOT NULL,
     email TEXT UNIQUE,
     password_hash TEXT,
-    email_verified_at BIGINT,
+    email_verified_at TIMESTAMPTZ,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
     avatar_url TEXT,
     university TEXT,
     major TEXT,
     auth_provider TEXT NOT NULL DEFAULT 'GUEST',
-    created_at BIGINT NOT NULL
+    created_at TIMESTAMPTZ NOT NULL
 );
 ```
 
@@ -50,5 +50,5 @@ None.
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references together. This baseline has no auth migration.

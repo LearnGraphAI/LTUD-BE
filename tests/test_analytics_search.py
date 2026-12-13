@@ -16,8 +16,8 @@ from app.services import analytics_service
 from app.services.email_service import EmailService
 
 
-def _utc_ms(year: int, month: int, day: int, hour: int = 10) -> int:
-    return int(datetime(year, month, day, hour, 0, tzinfo=timezone.utc).timestamp() * 1000)
+def _utc_time(year: int, month: int, day: int, hour: int = 10) -> datetime:
+    return datetime(year, month, day, hour, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -39,8 +39,8 @@ def analytics_client(tmp_path, monkeypatch):
         "send_registration_otp",
         lambda email, otp, ttl: delivered.append((email, otp)),
     )
-    fixed_now = [_utc_ms(2026, 12, 7, 12)]
-    monkeypatch.setattr(analytics_service, "now_ms", lambda: fixed_now[0])
+    fixed_now = [_utc_time(2026, 12, 7, 12)]
+    monkeypatch.setattr(analytics_service, "utc_now", lambda: fixed_now[0])
 
     with app.test_client() as client:
         yield client, delivered, fixed_now, app
@@ -89,14 +89,14 @@ def test_analytics_overview_empty_and_populated(analytics_client):
             user_id=owner["user"]["id"],
             name="Calculus",
             code="MATH101",
-            created_at=100,
-            updated_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            updated_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         other_subj = Subject(
             user_id=other["user"]["id"],
             name="Secret Subject",
-            created_at=100,
-            updated_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            updated_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         db.session.add_all([math, other_subj])
         db.session.flush()
@@ -108,9 +108,9 @@ def test_analytics_overview_empty_and_populated(analytics_client):
             summary="Composite derivatives",
             mastery_status="GAP",
             mastery_score=25,
-            last_reviewed_at=_utc_ms(2026, 12, 6, 12),
-            next_review_at=_utc_ms(2026, 12, 7, 10),  # due
-            created_at=100,
+            last_reviewed_at=_utc_time(2026, 12, 6, 12),
+            next_review_at=_utc_time(2026, 12, 7, 10),  # due
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         n2 = ConceptNode(
             subject_id=math.id,
@@ -119,9 +119,9 @@ def test_analytics_overview_empty_and_populated(analytics_client):
             summary="Area under curve",
             mastery_status="MASTERED",
             mastery_score=90,
-            last_reviewed_at=_utc_ms(2026, 12, 7, 12),
-            next_review_at=_utc_ms(2026, 12, 10, 12),  # future
-            created_at=100,
+            last_reviewed_at=_utc_time(2026, 12, 7, 12),
+            next_review_at=_utc_time(2026, 12, 10, 12),  # future
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         n_other = ConceptNode(
             subject_id=other_subj.id,
@@ -130,7 +130,7 @@ def test_analytics_overview_empty_and_populated(analytics_client):
             summary="Other user",
             mastery_status="GAP",
             mastery_score=0,
-            created_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         db.session.add_all([n1, n2, n_other])
         db.session.flush()
@@ -148,17 +148,17 @@ def test_analytics_overview_empty_and_populated(analytics_client):
         # Activity on Dec 5, Dec 6, Dec 7 -> 3-day current & longest streak.
         # Plus an earlier 2-day run (Dec 1, Dec 2) to verify longest_days handles multiple runs.
         db.session.add_all([
-            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="cos(2x)", is_correct=False, timestamp=_utc_ms(2026, 12, 5, 9)),
-            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="2sin(2x)", is_correct=False, timestamp=_utc_ms(2026, 12, 6, 9)),
-            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="2cos(2x)", is_correct=True, timestamp=_utc_ms(2026, 12, 7, 9)),
+            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="cos(2x)", is_correct=False, timestamp=_utc_time(2026, 12, 5, 9)),
+            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="2sin(2x)", is_correct=False, timestamp=_utc_time(2026, 12, 6, 9)),
+            QuizAttempt(node_id=n1.id, question_id=q1.id, user_answer="2cos(2x)", is_correct=True, timestamp=_utc_time(2026, 12, 7, 9)),
             StudySession(
                 subject_id=math.id,
                 target_node_ids_json=[n1.id],
                 duration_minutes=15,
                 lesson_content_json={"analogy_explanation": "x"},
                 is_completed=True,
-                created_at=_utc_ms(2026, 12, 1, 8),
-                completed_at=_utc_ms(2026, 12, 1, 8),
+                created_at=_utc_time(2026, 12, 1, 8),
+                completed_at=_utc_time(2026, 12, 1, 8),
             ),
             StudySession(
                 subject_id=math.id,
@@ -166,8 +166,8 @@ def test_analytics_overview_empty_and_populated(analytics_client):
                 duration_minutes=20,
                 lesson_content_json={"analogy_explanation": "y"},
                 is_completed=True,
-                created_at=_utc_ms(2026, 12, 2, 8),
-                completed_at=_utc_ms(2026, 12, 2, 8),
+                created_at=_utc_time(2026, 12, 2, 8),
+                completed_at=_utc_time(2026, 12, 2, 8),
             ),
             StudySession(
                 subject_id=math.id,
@@ -175,7 +175,7 @@ def test_analytics_overview_empty_and_populated(analytics_client):
                 duration_minutes=10,
                 lesson_content_json={"analogy_explanation": "z"},
                 is_completed=False,  # incomplete must not count
-                created_at=_utc_ms(2026, 12, 7, 8),
+                created_at=_utc_time(2026, 12, 7, 8),
             ),
         ])
         db.session.commit()
@@ -221,15 +221,15 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
             name="100% Graph Theory",
             code="CS401",
             description="Trees and DAGs",
-            created_at=100,
-            updated_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            updated_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         s_other = Subject(
             user_id=other["user"]["id"],
             name="Graph Theory Private",
             code="PRIV1",
-            created_at=100,
-            updated_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            updated_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         db.session.add_all([s_owner, s_other])
         db.session.flush()
@@ -241,14 +241,14 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
                 image_path="scans/g.png",
                 extracted_markdown="BFS and DFS",
                 status="COMPLETED",
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             DocumentScan(
                 subject_id=s_other.id,
                 title="Graph Private Scan",
                 image_path="scans/p.png",
                 status="COMPLETED",
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             ConceptNode(
                 subject_id=s_owner.id,
@@ -257,7 +257,7 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
                 summary="Topological sorting",
                 mastery_status="FRAGILE",
                 mastery_score=55,
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             ConceptNode(
                 subject_id=s_other.id,
@@ -266,7 +266,7 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
                 summary="Hidden",
                 mastery_status="GAP",
                 mastery_score=0,
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
         ])
         db.session.commit()

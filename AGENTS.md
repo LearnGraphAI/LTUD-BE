@@ -48,6 +48,16 @@ For cross-layer tasks, read all applicable documents. For persistence tasks, rea
 - For every new or modified API, follow `docs/api-rules.md`, including its **API Response Standards** and completion checklist.
 - Treat the six-field JSON envelope as the required API contract. Update existing endpoints only when they are in scope; do not refactor unrelated APIs as part of another task.
 
+## Date and time convention
+
+- Store absolute instants as PostgreSQL TIMESTAMPTZ and map them with SQLAlchemy DateTime(timezone=True).
+- Use timezone-aware UTC Python datetime values and `utc_now()` from `app/utils/datetime_utils.py`.
+- Serialize public absolute timestamps with `iso_utc()` as ISO 8601 UTC, millisecond precision and `Z`; preserve nullable values as JSON null.
+- Parse incoming timestamps with explicit timezone and normalize to UTC; reject naive values.
+- Keep durations, TTLs and countdowns as integers with explicit units. JWT NumericDate claims remain epoch seconds.
+- Use an explicit timezone for calendar-based rules; existing daily analytics use UTC.
+- Keep schema, ORM, Swagger, API contracts and tests synchronized. Do not add epoch-millisecond domain timestamps.
+
 ## Logging requirements
 
 - Use the shared Python logging configuration in `app/utils/logging_config.py`; do not create module-specific handlers or formats.

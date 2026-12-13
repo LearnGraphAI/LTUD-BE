@@ -1,4 +1,5 @@
 from app.extensions import db
+from app.models.time_types import TIMESTAMP
 
 
 class User(db.Model):
@@ -13,11 +14,11 @@ class User(db.Model):
     full_name = db.Column(db.Text, nullable=False)
     email = db.Column(db.Text, unique=True, nullable=True)
     password_hash = db.Column(db.Text, nullable=True)
-    email_verified_at = db.Column(db.BigInteger, nullable=True)
+    email_verified_at = db.Column(TIMESTAMP, nullable=True)
     auth_version = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     avatar_url = db.Column(db.Text, nullable=True)
     university = db.Column(db.Text, nullable=True)
     major = db.Column(db.Text, nullable=True)
     auth_provider = db.Column(db.Text, nullable=False, default="GUEST", server_default="GUEST")
-    created_at = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
 

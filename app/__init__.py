@@ -12,6 +12,14 @@ def create_app(config_override=None, log_startup=True):
     app.config.from_object(Config)
     if config_override:
         app.config.update(config_override)
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
+        options = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+        connect_args = dict(options.get("connect_args") or {})
+        connect_args["options"] = f"{connect_args.get('options', '')} -c timezone=UTC".strip()
+        options["connect_args"] = connect_args
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = options
+    else:
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {}
     configure_logging(app)
     register_request_logging(app)
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(seconds=app.config["JWT_ACCESS_TOKEN_EXPIRES_SECONDS"])
@@ -41,8 +49,8 @@ def create_app(config_override=None, log_startup=True):
         sid = claims.get("sid")
         session = db.session.get(AuthSession, sid) if sid else None
         user = db.session.get(User, claims.get("sub")) if session else None
-        from app.services.auth_service import now_ms
-        return not session or not user or user.auth_provider != "EMAIL" or not user.email_verified_at or session.revoked_at is not None or session.expires_at <= now_ms() or session.user_id != user.id or session.auth_version != user.auth_version or claims.get("av") != user.auth_version
+        from app.utils.datetime_utils import utc_now
+        return not session or not user or user.auth_provider != "EMAIL" or not user.email_verified_at or session.revoked_at is not None or session.expires_at <= utc_now() or session.user_id != user.id or session.auth_version != user.auth_version or claims.get("av") != user.auth_version
 
     @jwt.unauthorized_loader
     def missing_token(_reason):
@@ -101,9 +109,9 @@ def create_app(config_override=None, log_startup=True):
     def auth_cleanup():
         """Remove expired authentication records and pending credentials."""
         from app.models.auth import OtpChallenge, PasswordResetGrant, AuthRateLimit
-        from app.services.auth_service import now_ms
+        from app.utils.datetime_utils import utc_now
         from sqlalchemy import delete, select
-        cutoff = now_ms()
+        cutoff = utc_now()
         db.session.execute(delete(PasswordResetGrant).where(PasswordResetGrant.expires_at < cutoff))
         db.session.execute(delete(OtpChallenge).where(OtpChallenge.expires_at < cutoff,
             ~OtpChallenge.challenge_id.in_(select(PasswordResetGrant.challenge_id))))

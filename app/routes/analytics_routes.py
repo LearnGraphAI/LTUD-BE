@@ -75,7 +75,7 @@ def global_search():
       - {name: type, in: query, type: string, required: false, default: all, enum: [all, subjects, documents, concepts]}
       - {name: limit, in: query, type: integer, required: false, default: 10, minimum: 1, maximum: 50}
     responses:
-      200: {description: Search results grouped by entity type, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Search results grouped by entity type, schema: {$ref: '#/definitions/SearchEnvelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Invalid search query or parameters, schema: {$ref: '#/definitions/Envelope'}}
     """

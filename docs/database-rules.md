@@ -16,7 +16,7 @@
 - Add indexes based on actual constraints and query patterns, not speculation.
 - Make delete/update behavior and relationship cardinality explicit; avoid unapproved cascading deletion.
 - Use appropriate fixed-precision numeric types for monetary values if required by the domain.
-- Define timestamp and timezone handling consistently when timestamp fields are required.
+- Use PostgreSQL TIMESTAMPTZ and SQLAlchemy DateTime(timezone=True) for absolute timestamps. Preserve nullability and use UTC for database sessions and domain values. Keep durations and JWT NumericDate separate.
 
 ## Queries and transactions
 

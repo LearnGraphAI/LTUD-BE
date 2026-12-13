@@ -1,4 +1,5 @@
 from urllib.parse import urlparse
+from app.utils.datetime_utils import iso_utc
 
 from marshmallow import RAISE, Schema, ValidationError, fields, validate, validates, validates_schema
 
@@ -98,5 +99,5 @@ def serialize_user(user):
         "university": user.university,
         "major": user.major,
         "auth_provider": user.auth_provider,
-        "created_at": user.created_at,
+        "created_at": iso_utc(user.created_at),
     }

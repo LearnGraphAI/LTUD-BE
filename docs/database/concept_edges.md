@@ -5,7 +5,7 @@
 - Physical table: `public.concept_edges`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: not supplied; inspect repository before implementation.
-- Migration revision: not established.
+- Migration revision: `0001_baseline` only; no timestamp columns.
 
 ## Purpose and invariants
 
@@ -52,5 +52,5 @@ CREATE INDEX idx_edges_target ON concept_edges(target_node_id);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

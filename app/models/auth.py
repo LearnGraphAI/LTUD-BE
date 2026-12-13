@@ -1,4 +1,5 @@
 from app.extensions import db
+from app.models.time_types import TIMESTAMP
 
 
 class OtpChallenge(db.Model):
@@ -22,12 +23,12 @@ class OtpChallenge(db.Model):
     pending_password_hash = db.Column(db.Text)
     pending_university = db.Column(db.Text)
     pending_major = db.Column(db.Text)
-    created_at = db.Column(db.BigInteger, nullable=False)
-    expires_at = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
+    expires_at = db.Column(TIMESTAMP, nullable=False)
     failed_attempts = db.Column(db.Integer, nullable=False, default=0)
     delivery_status = db.Column(db.Text, nullable=False)
-    consumed_at = db.Column(db.BigInteger)
-    revoked_at = db.Column(db.BigInteger)
+    consumed_at = db.Column(TIMESTAMP)
+    revoked_at = db.Column(TIMESTAMP)
 
 
 class PasswordResetGrant(db.Model):
@@ -37,9 +38,9 @@ class PasswordResetGrant(db.Model):
     user_id = db.Column(db.Text, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     challenge_id = db.Column(db.Text, db.ForeignKey("otp_challenges.challenge_id", ondelete="CASCADE"), unique=True, nullable=False)
     auth_version = db.Column(db.Integer, nullable=False)
-    expires_at = db.Column(db.BigInteger, nullable=False)
-    consumed_at = db.Column(db.BigInteger)
-    revoked_at = db.Column(db.BigInteger)
+    expires_at = db.Column(TIMESTAMP, nullable=False)
+    consumed_at = db.Column(TIMESTAMP)
+    revoked_at = db.Column(TIMESTAMP)
 
 
 class AuthSession(db.Model):
@@ -49,14 +50,14 @@ class AuthSession(db.Model):
     user_id = db.Column(db.Text, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     refresh_jti = db.Column(db.Text, unique=True, nullable=False)
     auth_version = db.Column(db.Integer, nullable=False)
-    expires_at = db.Column(db.BigInteger, nullable=False)
-    revoked_at = db.Column(db.BigInteger)
+    expires_at = db.Column(TIMESTAMP, nullable=False)
+    revoked_at = db.Column(TIMESTAMP)
 
 
 class AuthRateLimit(db.Model):
     __tablename__ = "auth_rate_limits"
     __table_args__ = (db.CheckConstraint("attempts >= 0"), db.Index("idx_auth_rate_expiry", "expires_at"))
     bucket_key = db.Column(db.Text, primary_key=True)
-    window_start = db.Column(db.BigInteger, nullable=False)
+    window_start = db.Column(TIMESTAMP, nullable=False)
     attempts = db.Column(db.Integer, nullable=False, default=0)
-    expires_at = db.Column(db.BigInteger, nullable=False)
+    expires_at = db.Column(TIMESTAMP, nullable=False)

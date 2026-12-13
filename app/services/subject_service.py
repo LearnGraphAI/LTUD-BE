@@ -1,4 +1,4 @@
-import time
+from app.utils.datetime_utils import utc_now
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.learning import Subject
@@ -17,8 +17,8 @@ class SubjectService:
     VALID_SORTS = ("updated_at_desc", "updated_at_asc", "name_asc", "name_desc", "coverage_desc")
 
     @staticmethod
-    def _now_ms() -> int:
-        return int(time.time() * 1000)
+    def _now():
+        return utc_now()
 
     @staticmethod
     def _owned_subject_row(subject_id: int, actor_id: str) -> tuple[Subject, int, int]:
@@ -73,7 +73,7 @@ class SubjectService:
 
     @staticmethod
     def create_subject(actor_id: str, values: dict) -> tuple[Subject, int, int]:
-        now = SubjectService._now_ms()
+        now = SubjectService._now()
         subject = Subject(
             user_id=actor_id,
             name=values["name"],
@@ -98,7 +98,7 @@ class SubjectService:
         for key in ("name", "code", "description", "color_hex", "coverage_percent"):
             if key in values:
                 setattr(subject, key, values[key])
-        subject.updated_at = SubjectService._now_ms()
+        subject.updated_at = SubjectService._now()
         try:
             SubjectRepository.commit()
         except SQLAlchemyError as exc:

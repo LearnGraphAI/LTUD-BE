@@ -16,7 +16,7 @@
 - Do not trust client-provided ownership, roles or server-controlled fields.
 - Serialize responses explicitly; never dump ORM internals or password hashes.
 - For collection endpoints, introduce bounded pagination when needed and document ordering, filters and limits.
-- Use ISO 8601 timestamps with explicit timezone for new timestamp contracts.
+- Use ISO 8601 UTC timestamps with millisecond precision and `Z` for all absolute timestamp contracts. Reject inputs without an explicit timezone and normalize valid offsets to UTC. Keep nullable timestamps as null.
 
 ## API Response Standards
 

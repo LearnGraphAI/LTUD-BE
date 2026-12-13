@@ -1,5 +1,7 @@
 from app.extensions import db
 from app.models.learning import BIGINT_ID
+from app.models.time_types import TIMESTAMP
+from app.utils.datetime_utils import utc_now
 
 
 class Flashcard(db.Model):
@@ -26,7 +28,7 @@ class Flashcard(db.Model):
     interval_days = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     ease_factor = db.Column(db.Float, nullable=False, default=2.5, server_default="2.5")
     lapses = db.Column(db.Integer, nullable=False, default=0, server_default="0")
-    last_reviewed_at = db.Column(db.BigInteger, nullable=True)
-    next_review_at = db.Column(db.BigInteger, nullable=False)
-    created_at = db.Column(db.BigInteger, nullable=False)
-    updated_at = db.Column(db.BigInteger, nullable=False)
+    last_reviewed_at = db.Column(TIMESTAMP, nullable=True)
+    next_review_at = db.Column(TIMESTAMP, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
+    updated_at = db.Column(TIMESTAMP, nullable=False, onupdate=utc_now)

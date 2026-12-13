@@ -5,7 +5,7 @@
 - Physical table: `public.concept_nodes`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`ConceptNode`).
-- Migration revision: not established.
+- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
@@ -27,9 +27,9 @@ CREATE TABLE concept_nodes (
     mastery_score INTEGER NOT NULL DEFAULT 0 CHECK (mastery_score BETWEEN 0 AND 100),
     pos_x DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
-    last_reviewed_at BIGINT,
-    next_review_at BIGINT,
-    created_at BIGINT NOT NULL,
+    last_reviewed_at TIMESTAMPTZ,
+    next_review_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL,
     UNIQUE (subject_id, canonical_key),
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY (document_id) REFERENCES document_scans(id) ON DELETE SET NULL
@@ -64,5 +64,5 @@ CREATE INDEX idx_nodes_next_review ON concept_nodes(next_review_at);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

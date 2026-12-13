@@ -211,7 +211,26 @@ Mở **Servers → LearnGraph PostgreSQL → Databases → learngraph_db → Sch
 | [quiz_attempts](docs/database/quiz_attempts.md) | Lịch sử trả lời và truy vết lỗi |
 | [study_sessions](docs/database/study_sessions.md) | Phiên học phục hồi |
 
-PostgreSQL tự chạy `docker/init/001_schema.sql` khi data volume được khởi tạo lần đầu. Những lần chạy sau giữ lại dữ liệu cũ. Với auth implementation này, chủ dự án sẽ tạo lại database sạch theo hướng dẫn bên dưới; không chạy migration cho auth baseline này.
+PostgreSQL tự chạy `docker/init/001_schema.sql` khi data volume được khởi tạo lần đầu. Những lần chạy sau giữ lại dữ liệu cũ. Các thời điểm tuyệt đối dùng `TIMESTAMPTZ` trong database và ISO 8601 UTC với ba chữ số milliseconds, hậu tố `Z`, trong API. Database hiện có cần chạy migration theo hướng dẫn dưới đây; không reset volume.
+
+### Nâng cấp database hiện có
+
+Sao lưu bằng `pg_dump` vào vị trí riêng do chủ database quản lý và kiểm tra bản sao trước khi nâng cấp:
+
+```powershell
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/learngraph-before-timestamptz.dump'
+docker compose cp postgres:/tmp/learngraph-before-timestamptz.dump ..\learngraph-before-timestamptz.dump
+```
+
+Dừng các process Flask ghi dữ liệu trong lúc nâng cấp. Xác nhận `docker/verify.sql`, danh sách bảng và kiểu cột hiện tại khớp baseline. Migration `0002_timestamptz` kiểm tra giá trị milliseconds ngoài khoảng năm 0001–9999 và sẽ dừng nếu phát hiện dữ liệu bất thường.
+
+```powershell
+# Từ thư mục repository; kiểm tra DATABASE_URL trỏ đúng database cần nâng cấp.
+.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline
+.\.venv\Scripts\python.exe -m flask --app run:app db upgrade
+```
+
+Chỉ `stamp` sau khi xác minh schema và lịch sử migration; lệnh này ghi nhận baseline chứ không chuyển dữ liệu. Với database mới tạo từ `001_schema.sql`, hai lệnh tương tự đánh dấu baseline và revision nâng cấp sẽ xác nhận các cột đã là `TIMESTAMPTZ`. Nếu cần rollback và chưa có thay đổi dữ liệu sau nâng cấp, dùng `flask --app run:app db downgrade 0001_baseline` sau khi backup và kiểm tra tính tương thích của client cũ. Downgrade đổi timestamp về BIGINT milliseconds. Ưu tiên phục hồi từ bản backup đã kiểm tra nếu cần rollback cả dữ liệu/ứng dụng.
 
 ## 10. Chạy thủ công và kiểm thử
 
@@ -318,7 +337,7 @@ The implemented Android contract is [API_CONTRACT.md](docs/project/API_CONTRACT.
 
 Generate three independent random secrets for `SECRET_KEY`, `JWT_SECRET_KEY` and `OTP_HMAC_KEY`; replace all placeholders in `.env`. For example, run `python -c "import secrets; print(secrets.token_urlsafe(48))"` three separate times and place the results privately. Auth rejects placeholder/weak secrets outside tests. SMTP uses port 587, certificate-verified STARTTLS and a bounded timeout. Health and guest user APIs remain usable if SMTP is not configured; registration returns `EMAIL_SERVICE_UNAVAILABLE` rather than pretending delivery succeeded. Use HTTPS and a production WSGI server outside local development. Run `flask --app run:app auth-cleanup` frequently to remove expired auth records and pending credential hashes.
 
-**Owner-executed clean initialization:** The following PostgreSQL volume removal permanently deletes its database contents. Back up anything needed first. The confirmed Compose service is `postgres`; the named PostgreSQL data volume is `ltud-be_postgres_data`. `pgadmin` uses separate `ltud-be_pgadmin_data`. Run from this repository root, after stopping/removing this project's containers:
+**Optional owner-executed clean initialization (destructive):** A clean database is only needed when explicitly desired. The commands below permanently remove PostgreSQL data. Back up anything needed first. The confirmed Compose service is `postgres`; the named PostgreSQL data volume is `ltud-be_postgres_data`. `pgadmin` uses separate `ltud-be_pgadmin_data`. Run from this repository root, after stopping/removing this project's containers:
 
 ```powershell
 docker compose down
@@ -328,6 +347,6 @@ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER
 Get-Content docker/verify.sql | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB'
 ```
 
-Check `docker compose config --volumes` before volume removal if the Compose project name was overridden. Do not use `docker compose down -v` for a PostgreSQL-only reset: it also removes pgAdmin state. Editing SQL, restarting containers, or rebuilding images does not initialize an existing PostgreSQL volume. No `flask db upgrade` or stamping is required for this auth baseline. `start.bat` and `exec.bat` start containers without resetting volumes.
+Check `docker compose config --volumes` before volume removal if the Compose project name was overridden. Do not use `docker compose down -v` for a PostgreSQL-only reset: it also removes pgAdmin state. Editing SQL, restarting containers, or rebuilding images does not initialize an existing PostgreSQL volume. `start.bat` and `exec.bat` start containers without resetting volumes. Existing databases require the migration above.
 
 For a manual Gmail smoke test, run `exec.bat` after private SMTP and secret configuration. In `/apidocs/`, submit `POST /api/v1/auth/register` using a test inbox you control, read the six-digit code in that inbox, then submit `/api/v1/auth/register/verify`. Follow with login, `/auth/me`, forgot/verify/reset and logout. Do not copy OTPs, JWTs or passwords into logs, Git or chat. Live Gmail delivery was not part of automated testing.

@@ -5,7 +5,7 @@
 - Physical table: `public.diagnostic_questions`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DiagnosticQuestion`).
-- Migration revision: not established.
+- Migration revision: `0001_baseline` only; no timestamp columns.
 
 ## Purpose and invariants
 
@@ -48,5 +48,5 @@ CREATE INDEX idx_questions_node ON diagnostic_questions(node_id);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

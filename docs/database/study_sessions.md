@@ -5,7 +5,7 @@
 - Physical table: `public.study_sessions`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`StudySession`).
-- Migration revision: not established.
+- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
@@ -21,8 +21,8 @@ CREATE TABLE study_sessions (
     duration_minutes INTEGER NOT NULL DEFAULT 15,
     lesson_content_json JSONB NOT NULL,
     is_completed BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at BIGINT NOT NULL,
-    completed_at BIGINT,
+    created_at TIMESTAMPTZ NOT NULL,
+    completed_at TIMESTAMPTZ,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
 ```
@@ -44,5 +44,5 @@ No additional explicit indexes in baseline. Primary and unique constraints creat
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

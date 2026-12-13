@@ -25,6 +25,14 @@
 - Preserve existing user changes; never reset or discard uncommitted work.
 - Do not invent domain requirements, production URLs, database credentials or deployment status.
 
+## Date and time convention
+
+- PostgreSQL absolute timestamps use TIMESTAMPTZ; ORM mappings use DateTime(timezone=True).
+- Python domain timestamps are aware UTC datetime objects. Use the shared UTC clock and serialization utility.
+- Public API absolute timestamps use ISO 8601 UTC strings with millisecond precision and `Z`; nullable timestamps are null.
+- Integer durations and TTLs retain their documented units. JWT NumericDate stays epoch seconds.
+- Calendar-based business rules use an explicit timezone; current daily analytics use UTC.
+
 ## Code conventions
 
 - Use snake_case for modules, functions and variables; PascalCase for classes; UPPER_CASE for constants.

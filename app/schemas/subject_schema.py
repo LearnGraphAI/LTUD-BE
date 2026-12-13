@@ -1,4 +1,5 @@
 import re
+from app.utils.datetime_utils import iso_utc
 from marshmallow import RAISE, Schema, ValidationError, fields, validates, validates_schema
 
 
@@ -94,6 +95,6 @@ def serialize_subject(subject, document_count: int = 0, gap_count: int = 0) -> d
         "coverage_percent": subject.coverage_percent,
         "document_count": int(document_count),
         "gap_count": int(gap_count),
-        "created_at": subject.created_at,
-        "updated_at": subject.updated_at,
+        "created_at": iso_utc(subject.created_at),
+        "updated_at": iso_utc(subject.updated_at),
     }

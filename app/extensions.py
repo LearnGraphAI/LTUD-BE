@@ -55,6 +55,61 @@ redis_client = RedisExtension()
 swagger = Swagger(template={
     "securityDefinitions": {"Bearer": {"type": "apiKey", "name": "Authorization", "in": "header", "description": "Bearer <JWT>"}},
     "definitions": {
+        "UtcTimestamp": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with millisecond precision and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
+        "Subject": {"type": "object", "required": ["id", "user_id", "name", "code", "description", "color_hex", "coverage_percent", "document_count", "gap_count", "created_at", "updated_at"], "properties": {
+            "id": {"type": "integer"}, "user_id": {"type": "string"}, "name": {"type": "string"},
+            "code": {"type": "string", "x-nullable": True}, "description": {"type": "string", "x-nullable": True},
+            "color_hex": {"type": "string"}, "coverage_percent": {"type": "integer"},
+            "document_count": {"type": "integer"}, "gap_count": {"type": "integer"},
+            "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+            "updated_at": {"$ref": "#/definitions/UtcTimestamp"},
+        }},
+        "Flashcard": {"type": "object", "required": ["id", "user_id", "subject_id", "node_id", "front", "back", "difficulty", "is_suspended", "repetitions", "interval_days", "ease_factor", "lapses", "last_reviewed_at", "next_review_at", "created_at", "updated_at"], "properties": {
+            "id": {"type": "integer"}, "user_id": {"type": "string"}, "subject_id": {"type": "integer"},
+            "node_id": {"type": "integer", "x-nullable": True}, "front": {"type": "string"}, "back": {"type": "string"},
+            "difficulty": {"type": "integer"}, "is_suspended": {"type": "boolean"},
+            "repetitions": {"type": "integer"}, "interval_days": {"type": "integer"},
+            "ease_factor": {"type": "number"}, "lapses": {"type": "integer"},
+            "last_reviewed_at": {"type": "string", "format": "date-time", "x-nullable": True, "description": "ISO 8601 UTC with milliseconds and Z, or null"},
+            "next_review_at": {"$ref": "#/definitions/UtcTimestamp"},
+            "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+            "updated_at": {"$ref": "#/definitions/UtcTimestamp"},
+        }},
+        "SubjectEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"$ref": "#/definitions/Subject"},
+        }}]},
+        "SubjectListEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/definitions/Subject"}},
+        }}]},
+        "FlashcardEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"$ref": "#/definitions/Flashcard"},
+        }}]},
+        "FlashcardListEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/definitions/Flashcard"}},
+        }}]},
+        "SearchDocument": {"type": "object", "required": ["id", "subject_id", "subject_name", "title", "status", "created_at"], "properties": {
+            "id": {"type": "integer"}, "subject_id": {"type": "integer"}, "subject_name": {"type": "string"},
+            "title": {"type": "string"}, "status": {"type": "string"},
+            "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+        }},
+        "SearchEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "required": ["query", "subjects", "documents", "concepts"], "properties": {
+                "query": {"type": "string"}, "subjects": {"type": "array", "items": {"type": "object"}},
+                "documents": {"type": "array", "items": {"$ref": "#/definitions/SearchDocument"}},
+                "concepts": {"type": "array", "items": {"type": "object"}},
+            }},
+        }}]},
+        "ReviewSubmitEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "flashcard": {"$ref": "#/definitions/Flashcard"},
+                "review": {"type": "object", "properties": {
+                    "quality": {"type": "integer"}, "previous_interval_days": {"type": "integer"},
+                    "next_review_at": {"$ref": "#/definitions/UtcTimestamp"},
+                    "new_interval_days": {"type": "integer"},
+                    "ease_factor": {"type": "number"}, "repetitions": {"type": "integer"},
+                }},
+            }},
+        }}]},
         "ChallengeRequest": {"type": "object", "required": ["challenge_id"], "properties": {"challenge_id": {"type": "string"}}},
         "OtpVerification": {"type": "object", "required": ["challenge_id", "otp"], "properties": {"challenge_id": {"type": "string"}, "otp": {"type": "string", "pattern": "^[0-9]{6}$"}}},
         "Envelope": {
@@ -64,7 +119,7 @@ swagger = Swagger(template={
                 "success": {"type": "boolean"},
                 "code": {"type": "string"},
                 "message": {"type": "string"},
-                "data": {"type": "object", "x-nullable": True},
+                "data": {"description": "Object, array, or null; see the operation's response schema", "x-nullable": True},
                 "errors": {"type": "object", "x-nullable": True},
                 "meta": {"type": "object", "x-nullable": True},
             },
@@ -80,9 +135,15 @@ swagger = Swagger(template={
                 "university": {"type": "string", "x-nullable": True},
                 "major": {"type": "string", "x-nullable": True},
                 "auth_provider": {"type": "string"},
-                "created_at": {"type": "integer", "format": "int64", "description": "Unix epoch milliseconds"},
+                "created_at": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with milliseconds and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
             },
         },
+        "SafeUserEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"$ref": "#/definitions/SafeUser"},
+        }}]},
+        "SafeUserListEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/definitions/SafeUser"}},
+        }}]},
         "UserEnvelope": {
             "allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
                 "data": {"type": "object", "required": ["user"], "properties": {"user": {"$ref": "#/definitions/SafeUser"}}},

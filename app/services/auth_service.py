@@ -1,8 +1,9 @@
 import hashlib
 import hmac
 import secrets
-import time
 import uuid
+from datetime import timedelta
+from math import ceil
 
 from flask import current_app
 from flask_jwt_extended import create_access_token, create_refresh_token, decode_token
@@ -16,6 +17,7 @@ from app.models.auth import OtpChallenge, PasswordResetGrant, AuthSession, AuthR
 from app.repositories.auth_repository import AuthRepository
 from app.services.email_service import EmailService, EmailDeliveryError
 from app.schemas.user_schema import serialize_user
+from app.utils.datetime_utils import utc_now
 
 
 DUMMY_HASH = generate_password_hash("a nonmatching dummy password", method="scrypt")
@@ -25,10 +27,6 @@ class AuthError(Exception):
     def __init__(self, code, status=400, message=None, retry_after=None):
         self.code, self.status, self.retry_after = code, status, retry_after
         super().__init__(message or code.replace("_", " ").capitalize())
-
-
-def now_ms():
-    return int(time.time() * 1000)
 
 
 def setting(name):
@@ -57,17 +55,17 @@ def token_digest(token):
 
 
 def _rate(key, limit, window_seconds):
-    now = now_ms()
+    now = utc_now()
     if db.engine.dialect.name == "postgresql":
         db.session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
     bucket = AuthRepository.rate_bucket(key)
     if bucket is None:
-        bucket = AuthRateLimit(bucket_key=key, window_start=now, attempts=0, expires_at=now + window_seconds * 1000)
+        bucket = AuthRateLimit(bucket_key=key, window_start=now, attempts=0, expires_at=now + timedelta(seconds=window_seconds))
         db.session.add(bucket)
     if bucket.expires_at <= now:
-        bucket.window_start, bucket.expires_at, bucket.attempts = now, now + window_seconds * 1000, 0
+        bucket.window_start, bucket.expires_at, bucket.attempts = now, now + timedelta(seconds=window_seconds), 0
     if bucket.attempts >= limit:
-        retry = max(1, (bucket.expires_at - now + 999) // 1000)
+        retry = max(1, ceil((bucket.expires_at - now).total_seconds()))
         db.session.commit()
         raise AuthError("RATE_LIMITED", 429, retry_after=retry)
     bucket.attempts += 1
@@ -86,14 +84,14 @@ def _issued(challenge):
 
 def _challenge(email, purpose, user_id=None, name=None, password_hash=None, dummy=False,
                university=None, major=None):
-    issued = now_ms()
+    issued = utc_now()
     challenge_id = secrets.token_urlsafe(32)
     otp = f"{secrets.randbelow(1000000):06d}"
     challenge = OtpChallenge(challenge_id=challenge_id, email=email, purpose=purpose, user_id=user_id,
                              otp_digest=otp_digest(challenge_id, purpose, otp) if not dummy else None,
                              pending_full_name=name, pending_password_hash=password_hash,
                              pending_university=university, pending_major=major,
-                             created_at=issued, expires_at=issued + setting("OTP_TTL_SECONDS") * 1000,
+                             created_at=issued, expires_at=issued + timedelta(seconds=setting("OTP_TTL_SECONDS")),
                              delivery_status="DUMMY" if dummy else "PENDING")
     db.session.add(challenge)
     db.session.commit()
@@ -120,7 +118,7 @@ def _deliver(challenge, otp, generic=False):
                   or_(OtpChallenge.created_at < challenge.created_at,
                       and_(OtpChallenge.created_at == challenge.created_at, OtpChallenge.challenge_id < challenge.challenge_id)),
                   OtpChallenge.consumed_at.is_(None), OtpChallenge.revoked_at.is_(None))).scalars():
-            old.revoked_at = now_ms()
+            old.revoked_at = utc_now()
     db.session.commit()
     return True
 
@@ -159,17 +157,17 @@ class AuthService:
             raise AuthError("OTP_INVALID")
         if old.delivery_status == "FAILED" and old.purpose != "PASSWORD_RESET":
             raise AuthError("OTP_INVALID")
-        now = now_ms()
+        now = utc_now()
         if old.expires_at <= now:
             raise AuthError("OTP_EXPIRED")
-        cooldown = setting("OTP_RESEND_COOLDOWN_SECONDS") * 1000
+        cooldown = timedelta(seconds=setting("OTP_RESEND_COOLDOWN_SECONDS"))
         if now < old.created_at + cooldown:
-            raise AuthError("RATE_LIMITED", 429, retry_after=max(1, (old.created_at + cooldown - now + 999) // 1000))
+            raise AuthError("RATE_LIMITED", 429, retry_after=max(1, ceil((old.created_at + cooldown - now).total_seconds())))
         _limit("otp_request", old.email, old.purpose, ip, setting("OTP_MAX_REQUESTS_PER_EMAIL_HOUR"), setting("OTP_MAX_REQUESTS_PER_IP_HOUR"))
         old = AuthRepository.challenge(challenge_id, lock=True)
-        if old.revoked_at or old.consumed_at or old.expires_at <= now_ms():
+        if old.revoked_at or old.consumed_at or old.expires_at <= utc_now():
             raise AuthError("OTP_INVALID")
-        old.revoked_at = now_ms()
+        old.revoked_at = utc_now()
         db.session.commit()
         dummy = old.delivery_status in ("DUMMY", "FAILED")
         new, otp = _challenge(old.email, old.purpose, None if dummy else old.user_id,
@@ -199,7 +197,7 @@ class AuthService:
         challenge = AuthRepository.challenge(challenge_id, lock=True)
         if not challenge or challenge.purpose != purpose:
             raise AuthError("OTP_INVALID")
-        now = now_ms()
+        now = utc_now()
         if challenge.expires_at <= now:
             raise AuthError("OTP_EXPIRED")
         if challenge.consumed_at:
@@ -235,7 +233,7 @@ class AuthService:
         token = secrets.token_urlsafe(32)
         db.session.add(PasswordResetGrant(token_digest=token_digest(token), user_id=user.id,
                        challenge_id=challenge_id, auth_version=user.auth_version,
-                       expires_at=now + setting("PASSWORD_RESET_TOKEN_TTL_SECONDS") * 1000))
+                       expires_at=now + timedelta(seconds=setting("PASSWORD_RESET_TOKEN_TTL_SECONDS"))))
         challenge.consumed_at = now
         db.session.commit()
         return {"reset_token": token, "expires_in": setting("PASSWORD_RESET_TOKEN_TTL_SECONDS")}
@@ -244,7 +242,7 @@ class AuthService:
     def reset(token, password):
         require_secrets()
         grant = AuthRepository.grant(token_digest(token), lock=True)
-        now = now_ms()
+        now = utc_now()
         if not grant or grant.consumed_at or grant.revoked_at or grant.expires_at <= now:
             raise AuthError("RESET_TOKEN_INVALID")
         user = db.session.get(User, grant.user_id)
@@ -280,7 +278,7 @@ class AuthService:
         refresh = create_refresh_token(identity=user.id, additional_claims=claims)
         db.session.add(AuthSession(id=sid, user_id=user.id, refresh_jti=decode_token(refresh)["jti"],
                                   auth_version=user.auth_version,
-                                  expires_at=now_ms() + setting("JWT_REFRESH_TOKEN_EXPIRES_SECONDS") * 1000))
+                                  expires_at=utc_now() + timedelta(seconds=setting("JWT_REFRESH_TOKEN_EXPIRES_SECONDS"))))
         db.session.commit()
         return {"user": serialize_user(user), **_tokens(access, refresh)}
 
@@ -290,14 +288,14 @@ class AuthService:
         if not session or session.revoked_at:
             raise AuthError("TOKEN_REVOKED", 401)
         if session.refresh_jti != claims["jti"]:
-            session.revoked_at = now_ms()
+            session.revoked_at = utc_now()
             db.session.commit()
             raise AuthError("TOKEN_REVOKED", 401)
         new_claims = {"sid": session.id, "av": session.auth_version}
         access = create_access_token(identity=session.user_id, additional_claims=new_claims)
         refresh = create_refresh_token(identity=session.user_id, additional_claims=new_claims)
         session.refresh_jti = decode_token(refresh)["jti"]
-        session.expires_at = now_ms() + setting("JWT_REFRESH_TOKEN_EXPIRES_SECONDS") * 1000
+        session.expires_at = utc_now() + timedelta(seconds=setting("JWT_REFRESH_TOKEN_EXPIRES_SECONDS"))
         db.session.commit()
         return _tokens(access, refresh)
 
@@ -305,7 +303,7 @@ class AuthService:
     def logout(claims):
         session = AuthRepository.session(claims["sid"], lock=True)
         if session:
-            session.revoked_at = now_ms()
+            session.revoked_at = utc_now()
             db.session.commit()
 
     @staticmethod

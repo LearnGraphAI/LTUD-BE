@@ -1,9 +1,10 @@
 # PostgreSQL Schema Registry
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
-- Baseline: `docker/init/001_schema.sql`; eight learning tables plus four authentication tables.
+- Baseline: `docker/init/001_schema.sql`; eight learning tables, four authentication tables and flashcards.
+- Migration history: reviewed baseline `0001_baseline`, then `0002_timestamptz` for all absolute timestamp columns. Stamp only a verified existing baseline.
 - Read affected table files and their references. The template is not a physical table.
-- Use BIGINT epoch milliseconds, BIGINT identity IDs, JSONB for JSON fields, BOOLEAN for flags. Keep users.id as TEXT.
+- Use TIMESTAMPTZ UTC instants, BIGINT identity IDs, JSONB for JSON fields, BOOLEAN for flags. Keep users.id as TEXT.
 - Source DDL takes precedence for auth_provider default (GUEST).
 - No seed data, cloud sync or file upload implementation is included. Auth credentials use private tables/columns.
 - Do not expose shared guest_local identity across remote users.

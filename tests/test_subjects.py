@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import pytest
 
 from app import create_app
@@ -94,14 +95,14 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
                 title="Lecture 1",
                 image_path="scans/l1.png",
                 status="COMPLETED",
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             DocumentScan(
                 subject_id=math_subject["id"],
                 title="Lecture 2",
                 image_path="scans/l2.png",
                 status="PENDING",
-                created_at=200,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             ConceptNode(
                 subject_id=math_subject["id"],
@@ -110,7 +111,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
                 summary="Characteristic polynomial roots",
                 mastery_status="GAP",
                 mastery_score=20,
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             ConceptNode(
                 subject_id=math_subject["id"],
@@ -119,7 +120,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
                 summary="Singular value decomposition",
                 mastery_status="MASTERED",
                 mastery_score=95,
-                created_at=101,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             ConceptNode(
                 subject_id=dsa_id,
@@ -128,7 +129,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
                 summary="Shortest path",
                 mastery_status="GAP",
                 mastery_score=10,
-                created_at=102,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
         ])
         db.session.commit()

@@ -5,11 +5,11 @@
 - Physical table: `public.flashcards`
 - Baseline: `docker/init/001_schema.sql` (added for ClickUp `86ez0dkh7`)
 - ORM model: `app/models/flashcard.py` (`Flashcard`).
-- Migration revision: none; initialized via `docker/init/001_schema.sql` on clean volumes.
+- Migration revision: `0002_timestamptz` after reviewed `0001_baseline` stamp.
 
 ## Purpose and invariants
 
-Stores user-owned spaced repetition (SM-2) flashcards linked to a subject and optionally to a concept node. Validate `user_id` ownership on every query and ensure `node_id`, when supplied, belongs to `subject_id`. Timestamps are BIGINT Unix epoch milliseconds.
+Stores user-owned spaced repetition (SM-2) flashcards linked to a subject and optionally to a concept node. Validate `user_id` ownership on every query and ensure `node_id`, when supplied, belongs to `subject_id`. Timestamps are TIMESTAMPTZ UTC instants.
 
 ## Columns, keys and constraints (authoritative DDL)
 
@@ -27,10 +27,10 @@ CREATE TABLE flashcards (
     interval_days INTEGER NOT NULL DEFAULT 0 CHECK (interval_days >= 0),
     ease_factor DOUBLE PRECISION NOT NULL DEFAULT 2.5 CHECK (ease_factor >= 1.3),
     lapses INTEGER NOT NULL DEFAULT 0 CHECK (lapses >= 0),
-    last_reviewed_at BIGINT,
-    next_review_at BIGINT NOT NULL,
-    created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL,
+    last_reviewed_at TIMESTAMPTZ,
+    next_review_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
     FOREIGN KEY (node_id) REFERENCES concept_nodes(id) ON DELETE SET NULL

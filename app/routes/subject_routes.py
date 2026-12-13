@@ -45,7 +45,7 @@ def list_subjects():
       - {name: search, in: query, type: string, required: false, description: Optional filter by name or code}
       - {name: sort, in: query, type: string, required: false, default: updated_at_desc, enum: [updated_at_desc, updated_at_asc, name_asc, name_desc, coverage_desc]}
     responses:
-      200: {description: Paginated subject list with dashboard summary in meta, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Paginated subject list with dashboard summary in meta, schema: {$ref: '#/definitions/SubjectListEnvelope'}}
       401: {description: Missing, invalid, expired, or revoked JWT, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Invalid query parameters, schema: {$ref: '#/definitions/Envelope'}}
     """
@@ -74,7 +74,7 @@ def get_subject(subject_id: int):
     parameters:
       - {name: subject_id, in: path, type: integer, required: true}
     responses:
-      200: {description: Subject detail, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Subject detail, schema: {$ref: '#/definitions/SubjectEnvelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Subject not found, schema: {$ref: '#/definitions/Envelope'}}
@@ -106,7 +106,7 @@ def create_subject():
             color_hex: {type: string, default: "#4F46E5", pattern: "^#[0-9A-Fa-f]{6}$"}
             coverage_percent: {type: integer, minimum: 0, maximum: 100, default: 0}
     responses:
-      201: {description: Created subject, schema: {$ref: '#/definitions/Envelope'}}
+      201: {description: Created subject, schema: {$ref: '#/definitions/SubjectEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Validation error, schema: {$ref: '#/definitions/Envelope'}}
@@ -141,7 +141,7 @@ def update_subject(subject_id: int):
             color_hex: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
             coverage_percent: {type: integer, minimum: 0, maximum: 100}
     responses:
-      200: {description: Updated subject, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Updated subject, schema: {$ref: '#/definitions/SubjectEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}

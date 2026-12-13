@@ -5,7 +5,7 @@
 - Physical table: `public.document_scans`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DocumentScan`).
-- Migration revision: not established.
+- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
@@ -21,7 +21,7 @@ CREATE TABLE document_scans (
     image_path TEXT NOT NULL,
     extracted_markdown TEXT,
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')),
-    created_at BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
 ```
@@ -47,5 +47,5 @@ CREATE INDEX idx_scans_subject ON document_scans(subject_id);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

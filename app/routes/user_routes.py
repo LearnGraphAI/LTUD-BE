@@ -99,7 +99,7 @@ def list_users():
     responses:
       200:
         description: Paginated users
-        schema: {$ref: '#/definitions/Envelope'}
+        schema: {$ref: '#/definitions/SafeUserListEnvelope'}
     """
     try:
         page = _query_int("page", 1, 1)
@@ -130,7 +130,7 @@ def create_user():
             university: {type: string, x-nullable: true}
             major: {type: string, x-nullable: true}
     responses:
-      201: {description: Created, schema: {$ref: '#/definitions/Envelope'}}
+      201: {description: Created, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
       409: {description: ID conflict, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Validation error, schema: {$ref: '#/definitions/Envelope'}}
     """
@@ -147,7 +147,7 @@ def get_user(user_id):
     tags: [Users]
     parameters: [{name: user_id, in: path, type: string, required: true}]
     responses:
-      200: {description: User, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: User, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
       404: {description: Not found, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Registered account requires authentication, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Registered account belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
@@ -174,7 +174,7 @@ def update_user(user_id):
             university: {type: string, x-nullable: true}
             major: {type: string, x-nullable: true}
     responses:
-      200: {description: Updated, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Updated, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
       404: {description: Not found, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Validation error, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Registered account requires authentication, schema: {$ref: '#/definitions/Envelope'}}

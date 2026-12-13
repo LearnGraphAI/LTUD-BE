@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+from app.utils.datetime_utils import iso_utc
 import pytest
 
 from app import create_app
@@ -26,8 +28,8 @@ def flashcard_client(tmp_path, monkeypatch):
         "send_registration_otp",
         lambda email, otp, ttl: delivered.append((email, otp)),
     )
-    clock = [1_700_000_000_000]
-    monkeypatch.setattr(flashcard_service, "now_ms", lambda: clock[0])
+    clock = [datetime(2023, 11, 14, 22, 13, 20, tzinfo=timezone.utc)]
+    monkeypatch.setattr(flashcard_service, "utc_now", lambda: clock[0])
 
     with app.test_client() as client:
         yield client, delivered, clock, app
@@ -62,8 +64,8 @@ def _seed_subject(app, user_id: str, name: str = "Calculus", with_node: bool = F
             name=name,
             color_hex="#4F46E5",
             coverage_percent=0,
-            created_at=100,
-            updated_at=100,
+            created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            updated_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
         )
         db.session.add(subject)
         db.session.flush()
@@ -74,7 +76,7 @@ def _seed_subject(app, user_id: str, name: str = "Calculus", with_node: bool = F
                 canonical_key="derivatives",
                 title="Derivatives",
                 summary="Rate of change",
-                created_at=100,
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             )
             db.session.add(node)
             db.session.flush()
@@ -112,7 +114,7 @@ def test_flashcards_create_list_due_and_sm2_progression(flashcard_client):
     assert card["repetitions"] == 0
     assert card["interval_days"] == 0
     assert card["ease_factor"] == 2.5
-    assert card["next_review_at"] == clock[0]
+    assert card["next_review_at"] == iso_utc(clock[0])
 
     # Suspended card should appear in flashcards list when unfiltered, but never in /reviews/due.
     suspended = client.post(
@@ -147,11 +149,11 @@ def test_flashcards_create_list_due_and_sm2_progression(flashcard_client):
     assert c1["repetitions"] == 1
     assert c1["interval_days"] == 1
     assert c1["ease_factor"] == 2.6
-    assert c1["next_review_at"] == clock[0] + flashcard_service.DAY_MS
+    assert c1["next_review_at"] == iso_utc(clock[0] + timedelta(days=1))
     assert client.get("/api/v1/reviews/due", headers=headers).json["data"] == []
 
     # Advance clock by 1 day -> due again -> quality=4 -> repetitions=2, interval=6 days
-    clock[0] += flashcard_service.DAY_MS
+    clock[0] += timedelta(days=1)
     assert [c["id"] for c in client.get(f"/api/v1/reviews/due?subjectId={subject_id}", headers=headers).json["data"]] == [card_id]
     r2 = client.post(f"/api/v1/reviews/{card_id}/submit", headers=headers, json={"quality": 4})
     assert r2.status_code == 200
@@ -161,7 +163,7 @@ def test_flashcards_create_list_due_and_sm2_progression(flashcard_client):
     assert c2["ease_factor"] == 2.6
 
     # Advance clock by 6 days -> quality=4 -> repetitions=3, interval=round(6 * 2.6)=16 days
-    clock[0] += 6 * flashcard_service.DAY_MS
+    clock[0] += timedelta(days=6)
     r3 = client.post(f"/api/v1/reviews/{card_id}/submit", headers=headers, json={"quality": 4})
     assert r3.status_code == 200
     c3 = r3.json["data"]["flashcard"]
@@ -169,7 +171,7 @@ def test_flashcards_create_list_due_and_sm2_progression(flashcard_client):
     assert c3["interval_days"] == 16
 
     # Advance clock by 16 days -> failed recall (quality=1) resets repetitions to 0 and increments lapses.
-    clock[0] += 16 * flashcard_service.DAY_MS
+    clock[0] += timedelta(days=16)
     r4 = client.post(f"/api/v1/reviews/{card_id}/submit", headers=headers, json={"quality": 1})
     assert r4.status_code == 200
     c4 = r4.json["data"]["flashcard"]

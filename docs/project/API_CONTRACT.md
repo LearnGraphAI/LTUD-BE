@@ -1,8 +1,21 @@
-# Implemented Auth API Contract (Android handoff)
+# Implemented REST API Contract (Android handoff)
 
-Base path: `/api/v1`. JSON bodies require `Content-Type: application/json`. Each response has exactly `success`, `code`, `message`, `data`, `errors`, `meta`. Success uses `errors: null`; failure uses `data: null, meta: null`. Absent values are `null`. Errors for invalid fields use arrays under `errors`, such as `{"email":["Not a valid email address."]}`. Auth responses use `Cache-Control: no-store`; throttling sets `Retry-After` in seconds when known. Values below are illustrative placeholders, never actual credentials.
+Base path: `/api/v1`. JSON bodies require `Content-Type: application/json`. Every REST JSON response has exactly `success`, `code`, `message`, `data`, `errors`, `meta`. Success uses `errors: null`; failure uses `data: null, meta: null`. Absent values are `null`; empty collections are `[]`. Validation errors map field names to message arrays, such as `{"email":["Not a valid email address."]}`. Auth success and service error responses set `Cache-Control: no-store`; validation errors and JWT callbacks do not consistently set it. Throttling sets `Retry-After` in seconds when known. Values below are illustrative placeholders, never actual credentials. Swagger UI lives at `/apidocs/` and its JSON at `/apispec_1.json`; these are outside the REST prefix.
 
-`user`: `id` string, `full_name` string, `email` string or null, `avatar_url` string or null, `university` string or null, `major` string or null, `auth_provider` string (`EMAIL` or `GUEST`), `created_at` integer Unix epoch **milliseconds**. No hash, verification time or revocation state is serialized.
+## Date and time contract for Android
+
+All absolute timestamps in public responses are ISO 8601 UTC strings with exactly three fractional digits and `Z`, for example `"2023-11-14T22:13:20.000Z"`. Nullable timestamps are JSON `null`. The client should parse them as instants, not local calendar times. The affected fields are:
+
+| Endpoints | Response fields |
+| --- | --- |
+| `/users`, `/users/{id}`, `/users/me`, `/auth/register/verify`, `/auth/login`, `/auth/me` | `created_at` in each user object |
+| `/subjects`, `/subjects/{id}` | `created_at`, `updated_at` |
+| `/flashcards`, `/reviews/due`, `/reviews/{id}/submit` | `last_reviewed_at`, `next_review_at`, `created_at`, `updated_at` in flashcard objects; review summary `next_review_at` |
+| `/search` | `created_at` in each document result |
+
+There are no public timestamp request parameters in the current implementation. `expires_in`, `refresh_expires_in`, `resend_after`, `Retry-After`, `interval_days` and durations remain integers in their documented units. JWT `iat`, `exp` and `nbf` remain epoch seconds.
+
+`user`: `id` string, `full_name` string, `email` string or null, `avatar_url` string or null, `university` string or null, `major` string or null, `auth_provider` string (`EMAIL` or `GUEST`), `created_at` ISO 8601 UTC string with milliseconds and `Z` suffix. No hash, verification time or revocation state is serialized.
 
 All `expires_in`, `refresh_expires_in`, `resend_after` and `Retry-After` values are integer **seconds**. Email identity: trim and lowercase; no Gmail plus/dot alias rewriting. Passwords: 8–128 Unicode characters, at most 1024 UTF-8 bytes, spaces allowed and never normalized. OTP: JSON string of exactly six ASCII digits, including leading zero. Unknown request properties yield `VALIDATION_ERROR`.
 
@@ -29,11 +42,11 @@ Example registration request and response:
 {"success":true,"code":"OTP_SENT","message":"Otp sent","data":{"challenge_id":"opaque-challenge","expires_in":300,"resend_after":60},"errors":null,"meta":null}
 ```
 
-Registration verify request: `{"challenge_id":"opaque-challenge","otp":"012345"}`. Response: `{"success":true,"code":"REGISTER_SUCCESS","message":"Register success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":1700000000000}},"errors":null,"meta":null}`. No account or JWT exists before OTP verification; verification does not log in. The server saves university and major in the initial OTP challenge and copies them to the user only after successful verification. Do not send registration fields in the verification request; extra fields produce 422 `VALIDATION_ERROR`.
+Registration verify request: `{"challenge_id":"opaque-challenge","otp":"012345"}`. Response: `{"success":true,"code":"REGISTER_SUCCESS","message":"Register success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":"2023-11-14T22:13:20.000Z"}},"errors":null,"meta":null}`. No account or JWT exists before OTP verification; verification does not log in. The server saves university and major in the initial OTP challenge and copies them to the user only after successful verification. Do not send registration fields in the verification request; extra fields produce 422 `VALIDATION_ERROR`.
 
 Resend request: `{"challenge_id":"opaque-challenge"}`. Response is the same `OTP_SENT` envelope as registration, with a **new** `challenge_id`. Replace the saved ID. The predecessor is unusable after successful delivery. For registration, the new challenge retains email, full name, password hash, university and major; Android sends only the challenge ID. Password recovery resend remains separate and has no registration fields.
 
-Login request: `{"email":"student@example.com","password":"Example123"}`. Response: `{"success":true,"code":"LOGIN_SUCCESS","message":"Login success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":1700000000000},"access_token":"access-jwt","refresh_token":"refresh-jwt","token_type":"Bearer","expires_in":900,"refresh_expires_in":604800},"errors":null,"meta":null}`. Login failures for absent, guest, unsupported, unverified and wrong-password accounts share `INVALID_CREDENTIALS`.
+Login request: `{"email":"student@example.com","password":"Example123"}`. Response: `{"success":true,"code":"LOGIN_SUCCESS","message":"Login success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":"2023-11-14T22:13:20.000Z"},"access_token":"access-jwt","refresh_token":"refresh-jwt","token_type":"Bearer","expires_in":900,"refresh_expires_in":604800},"errors":null,"meta":null}`. Login failures for absent, guest, unsupported, unverified and wrong-password accounts share `INVALID_CREDENTIALS`.
 
 Forgot request: `{"email":"student@example.com"}`. Response: `{"success":true,"code":"PASSWORD_RESET_REQUESTED","message":"Password recovery requested","data":{"challenge_id":"opaque-challenge","expires_in":300,"resend_after":60},"errors":null,"meta":null}`. The same status, keys and message are returned for nonexistent or ineligible email. No OTP is sent to those addresses.
 
@@ -53,7 +66,7 @@ Use `Authorization: Bearer <access_token>` for `GET /auth/me`, `POST /auth/logou
 | GET `/users/me` | 200 `SUCCESS` | Safe `user` object (`id`, `full_name`, `email`, `avatar_url`, `university`, `major`, `auth_provider`, `created_at`) |
 | PUT `/users/me` | 200 `SUCCESS` | Updated safe `user` object (`full_name`, `avatar_url`, `university`, `major` writable) |
 
-Refresh response example: `{"success":true,"code":"TOKEN_REFRESHED","message":"Token refreshed","data":{"access_token":"new-access-jwt","refresh_token":"new-refresh-jwt","token_type":"Bearer","expires_in":900,"refresh_expires_in":604800},"errors":null,"meta":null}`. Save both new tokens atomically; reuse of the previous refresh token revokes the whole session family. Logout revokes that family, including outstanding access/refresh tokens. `/auth/me` response: `{"success":true,"code":"SUCCESS","message":"Success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":1700000000000}},"errors":null,"meta":null}`. `/users/me` `GET`/`PUT` response returns the safe user object directly in `data`: `{"success":true,"code":"SUCCESS","message":"Request successful","data":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":1700000000000},"errors":null,"meta":null}`. `PUT /users/me` accepts `full_name` (nonblank, 1–255 chars), `avatar_url` (nullable `http`/`https` URL, max 2048 chars), `university` (nullable, max 255 chars), and `major` (nullable, max 255 chars); at least one writable field is required and unknown/read-only fields (`email`, `id`, `auth_provider`, `created_at`) return 422 `VALIDATION_ERROR`. Logout response: `{"success":true,"code":"LOGOUT_SUCCESS","message":"Logout success","data":null,"errors":null,"meta":null}`.
+Refresh response example: `{"success":true,"code":"TOKEN_REFRESHED","message":"Token refreshed","data":{"access_token":"new-access-jwt","refresh_token":"new-refresh-jwt","token_type":"Bearer","expires_in":900,"refresh_expires_in":604800},"errors":null,"meta":null}`. Save both new tokens atomically; reuse of the previous refresh token revokes the whole session family. Logout revokes that family, including outstanding access/refresh tokens. `/auth/me` response: `{"success":true,"code":"SUCCESS","message":"Success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":"2023-11-14T22:13:20.000Z"}},"errors":null,"meta":null}`. `/users/me` `GET`/`PUT` response returns the safe user object directly in `data`: `{"success":true,"code":"SUCCESS","message":"Request successful","data":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":"2023-11-14T22:13:20.000Z"},"errors":null,"meta":null}`. `PUT /users/me` accepts `full_name` (nonblank, 1–255 chars), `avatar_url` (nullable `http`/`https` URL, max 2048 chars), `university` (nullable, max 255 chars), and `major` (nullable, max 255 chars); at least one writable field is required and unknown/read-only fields (`email`, `id`, `auth_provider`, `created_at`) return 422 `VALIDATION_ERROR`. Logout response: `{"success":true,"code":"LOGOUT_SUCCESS","message":"Logout success","data":null,"errors":null,"meta":null}`.
 
 ## Errors and limits
 
@@ -81,6 +94,74 @@ Error example: `{"success":false,"code":"OTP_INVALID","message":"Otp invalid","d
 5. Session: send access JWT to protected routes, rotate both tokens together on refresh, clear local session after unrecoverable auth failure or logout. Keep guest state separate. Do not log passwords, OTPs or tokens or save tokens in plaintext preferences.
 
 Legacy `/users` still creates unauthenticated guest records using client `id` and `full_name`. It rejects `email` and `auth_provider` on create and `email` on patch. Listing shows guests only; registered user reads/mutations require that account's access JWT. Guest IDs are client supplied and have no remote ownership guarantee; the Android app must not treat them as authenticated accounts. Google Sign-In and linking are not implemented.
+
+## Shared response shapes
+
+`SafeUser` has `id`, `full_name`, `email`, `avatar_url`, `university`, `major`, `auth_provider`, `created_at`. IDs and text fields are strings; `email`, `avatar_url`, `university`, `major` may be null. `auth_provider` is `EMAIL` or `GUEST`. No hash, OTP or session state is returned.
+
+`Subject` has `id` (integer), `user_id` (string), `name` (string), `code` and `description` (string or null), `color_hex` (string), `coverage_percent`, `document_count`, `gap_count` (integers), `created_at`, `updated_at` (UTC timestamps). The counts are computed for the response.
+
+`Flashcard` has `id`, `subject_id` (integers), `user_id` (string), `node_id` (integer or null), `front`, `back` (strings), `difficulty` (1–3), `is_suspended` (boolean), `repetitions`, `interval_days`, `lapses` (integers), `ease_factor` (number), `last_reviewed_at` (timestamp or null), `next_review_at`, `created_at`, `updated_at` (UTC timestamps).
+
+For paginated responses, `meta.pagination` contains `page`, `limit`, `total_items`, `total_pages` (integers), `has_next`, `has_previous` (booleans). Pages start at 1; an empty result has `data: []` and `total_pages: 0` except legacy `GET /users`, whose current page calculation is documented below.
+
+## Health endpoints (public)
+
+| Method and path | Success `data` | Failure |
+| --- | --- | --- |
+| GET `/health` | 200 `SUCCESS`: `{status: "healthy", version: string}` | Global 5xx envelope if unexpected failure |
+| GET `/health/database` | 200 `SUCCESS`: `{connected: true}` | 503 `DATABASE_UNAVAILABLE` |
+| GET `/health/redis` | 200 `SUCCESS`: `{connected: true}` | 503 `REDIS_UNAVAILABLE` |
+
+These endpoints need no JWT and perform no writes. Database and Redis health checks report connection availability; `GET /health` reports Flask process health.
+
+## Guest and profile endpoints
+
+| Method and path | Auth | Request | Success `data` | Common failures |
+| --- | --- | --- | --- | --- |
+| GET `/users` | Public | `page` positive integer, default 1; `limit` 1–100, default 20 | 200 `SUCCESS`: guest `SafeUser[]`, `meta.pagination` | 422 `VALIDATION_ERROR` |
+| POST `/users` | Public | JSON `id`, `full_name` required strings (1–255 chars); optional nullable `avatar_url`, `university`, `major` strings | 201 `CREATED`: guest `SafeUser` | 400 `BAD_REQUEST`, 422 `VALIDATION_ERROR`, 409 `USER_ALREADY_EXISTS` |
+| GET `/users/{user_id}` | Guest public; EMAIL owner requires access JWT | `user_id` string path | 200 `SUCCESS`: `SafeUser` | 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `USER_NOT_FOUND` |
+| PATCH `/users/{user_id}` | Guest public; EMAIL owner requires access JWT | At least one of `full_name`, `avatar_url`, `university`, `major`; nullable except `full_name` | 200 `SUCCESS`: updated `SafeUser` | 400 `BAD_REQUEST`, 401, 403, 404, 422 |
+| DELETE `/users/{user_id}` | Guest public; EMAIL owner requires access JWT | None | 200 `SUCCESS`: null | 401, 403, 404 |
+| GET `/users/me` | Access JWT for verified EMAIL account | None | 200 `SUCCESS`: `SafeUser` directly | 401 `UNAUTHORIZED` or `TOKEN_REVOKED` |
+| PUT `/users/me` | Access JWT for verified EMAIL account | At least one of `full_name`, `avatar_url`, `university`, `major` | 200 `SUCCESS`: updated `SafeUser` directly | 400 `INVALID_REQUEST`, 401, 422 `VALIDATION_ERROR` |
+
+Guest creation accepts a client-supplied ID; list results include guests only and sort by `created_at DESC`, then `id ASC`. `GET /users` reports `total_pages = ceil(total_items / limit)`; the empty case is 0. `POST /users` and `PATCH /users/{user_id}` reject unknown/read-only fields. Guest IDs have no ownership proof, so guest access must not be treated as account authentication. `PUT /users/me` trims text; `full_name` must be nonblank and at most 255 characters, `avatar_url` must be a nullable HTTP(S) URL of at most 2048 characters, and `university`/`major` are nullable strings of at most 255 characters. Blank optional values become null.
+
+## Subjects (access JWT; owner only)
+
+| Method and path | Request | Success `data` | Common failures |
+| --- | --- | --- | --- |
+| GET `/subjects` | `page` ≥1 default 1, `limit` 1–100 default 20; optional `search` up to 100 chars; `sort` default `updated_at_desc` | 200 `SUCCESS`: `Subject[]`; `meta.pagination` and `meta.summary` | 401, 422 `VALIDATION_ERROR` |
+| GET `/subjects/{subject_id}` | Positive integer path | 200 `SUCCESS`: `Subject` | 401, 403 `FORBIDDEN`, 404 `SUBJECT_NOT_FOUND` |
+| POST `/subjects` | JSON `name` required; optional `code`, `description`, `color_hex`, `coverage_percent` | 201 `CREATED`: `Subject` | 400 `INVALID_REQUEST`, 401, 422 |
+| PUT `/subjects/{subject_id}` | At least one writable subject field | 200 `SUCCESS`: updated `Subject` | 400, 401, 403, 404, 422 |
+| DELETE `/subjects/{subject_id}` | None | 200 `SUCCESS`: null | 401, 403, 404 |
+
+`sort` accepts `updated_at_desc`, `updated_at_asc`, `name_asc`, `name_desc`, `coverage_desc`. Search matches name or code case-insensitively; `%` and `_` are treated literally. `meta.summary` has integer `total_subjects`, `total_documents`, `total_gaps` and numeric `average_coverage_percent`. `name` is 1–255 nonblank characters; `code` is nullable ≤64; `description` nullable ≤2000; `color_hex` matches `#RRGGBB` (default `#4F46E5`); `coverage_percent` is an integer 0–100 (default 0). `user_id`, counts and timestamps are server controlled. Unknown fields return 422.
+
+## Flashcards and reviews (access JWT; owner only)
+
+| Method and path | Request | Success `data` | Common failures |
+| --- | --- | --- | --- |
+| POST `/flashcards` | JSON `subject_id`, `front`, `back` required; optional `node_id`, `difficulty`, `is_suspended` | 201 `CREATED`: `Flashcard` | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`, 422 |
+| GET `/flashcards` | `page` ≥1 default 1, `limit` 1–100 default 20; optional `subject_id` or `subjectId`, `is_suspended=true|false` | 200 `SUCCESS`: `Flashcard[]`, `meta.pagination` | 401, 403, 404, 422 |
+| GET `/reviews/due` | Same pagination and optional subject filter | 200 `SUCCESS`: due, unsuspended `Flashcard[]`, `meta.pagination` | 401, 403, 404, 422 |
+| POST `/reviews/{flashcard_id}/submit` | Integer path; JSON `quality` integer 0–5 | 200 `SUCCESS`: `{flashcard: Flashcard, review: ReviewSummary}` | 400, 401, 403, 404 `FLASHCARD_NOT_FOUND`, 422 |
+
+`subject_id` and nonnull `node_id` must be positive integers; node must belong to the subject. `front` is nonblank ≤2000 characters, `back` nonblank ≤5000; both are trimmed. `difficulty` is 1, 2 or 3 (default 2); `is_suspended` defaults false. List order is `created_at DESC, id DESC`. Due means `next_review_at <= now` in UTC and `is_suspended=false`; due order is `next_review_at ASC, id ASC`. `ReviewSummary` has `quality`, `previous_interval_days`, `new_interval_days`, `ease_factor`, `repetitions`, `next_review_at`. The review updates SM-2 scheduling and the returned flashcard.
+
+## Analytics and search (access JWT; owner only)
+
+| Method and path | Request | Success `data` | Common failures |
+| --- | --- | --- | --- |
+| GET `/analytics/overview` | Optional positive integer `subject_id` or `subjectId` | 200 `SUCCESS`: `AnalyticsOverview` | 401, 403, 404 `SUBJECT_NOT_FOUND`, 422 |
+| GET `/search` | Required `q` of 1–100 nonblank chars; `type=all|subjects|documents|concepts` default `all`; `limit` 1–50 default 10 | 200 `SUCCESS`: `SearchResults`, `meta.counts` | 401, 422 |
+
+`AnalyticsOverview` contains `streak: {current_days, longest_days}` (integers, UTC calendar days), `study_time: {total_minutes, completed_sessions}` (integers), `due_reviews_count` (integer count of due concept nodes), `ebbinghaus_retention: {average_retention_percent, reviewed_concepts_count, average_stability_days, curve}` and `weak_concepts[]`. Each curve item has integer `day` and numeric `retention_percent`. Each weak concept has `node_id`, `subject_id` (integers), `subject_name`, `title`, `mastery_status` (strings), `mastery_score`, `incorrect_attempts`, `total_attempts` (integers), `accuracy_percent` (number or null). Current daily streaks use UTC because user timezone is not stored.
+
+`SearchResults` contains `query` (string) and three arrays: `subjects`, `documents`, `concepts`. Subject matches have `id`, `name`, `code`, `description`, `color_hex`, `coverage_percent`. Document matches have `id`, `subject_id`, `subject_name`, `title`, `status`, `created_at`. Concept matches have `id`, `subject_id`, `subject_name`, `title`, `summary`, `mastery_status`, `mastery_score`. Search is case-insensitive, treats `%`/`_` literally, and applies `limit` separately to each selected array. Unselected types return `[]`. `meta.counts` contains `subjects`, `documents`, `concepts`, `total` integers. Subject and document arrays sort by recent update/creation; concepts sort by mastery score ascending then ID descending.
 
 Manual curl example (replace placeholders):
 

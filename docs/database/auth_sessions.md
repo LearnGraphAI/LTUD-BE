@@ -1,7 +1,7 @@
 # Table: auth_sessions
 
 - Physical table: `public.auth_sessions`; source: `docker/init/001_schema.sql`.
-- ORM: `app/models/auth.py`; no Alembic revision for this clean initialization.
+- ORM: `app/models/auth.py`; migration: `0002_timestamptz` after reviewed `0001_baseline` stamp.
 
 | Column | Type | Null | Rule |
 | --- | --- | --- | --- |
@@ -9,8 +9,8 @@
 | user_id | TEXT | no | FK to [users](users.md) |
 | refresh_jti | TEXT | no | Unique current refresh JWT ID |
 | auth_version | INTEGER | no | Snapshot of user version |
-| expires_at | BIGINT | no | Epoch milliseconds |
-| revoked_at | BIGINT | yes | Session family revoked on logout/replay |
+| expires_at | TIMESTAMPTZ | no | UTC instant |
+| revoked_at | TIMESTAMPTZ | yes | Session family revoked on logout/replay |
 
 Indexes: primary key, unique `refresh_jti`, `idx_auth_sessions_user`, `idx_auth_sessions_expiry`.
 

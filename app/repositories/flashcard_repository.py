@@ -1,3 +1,4 @@
+from datetime import datetime
 from sqlalchemy import func, select
 
 from app.extensions import db
@@ -49,7 +50,7 @@ class FlashcardRepository:
     @staticmethod
     def list_due(
         user_id: str,
-        now_ms: int,
+        now: datetime,
         offset: int,
         limit: int,
         subject_id: int | None = None,
@@ -57,7 +58,7 @@ class FlashcardRepository:
         filters = [
             Flashcard.user_id == user_id,
             Flashcard.is_suspended.is_(False),
-            Flashcard.next_review_at <= now_ms,
+            Flashcard.next_review_at <= now,
         ]
         if subject_id is not None:
             filters.append(Flashcard.subject_id == subject_id)

@@ -1,4 +1,4 @@
-import time
+from app.utils.datetime_utils import utc_now
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.models.user import User
@@ -41,7 +41,7 @@ class UserService:
         if UserRepository.get(values["id"]):
             raise UserServiceError("User ID already exists", "USER_ALREADY_EXISTS", 409)
         allowed = {key: values[key] for key in ("id", "full_name", "avatar_url", "university", "major") if key in values}
-        user = User(**allowed, auth_provider="GUEST", created_at=int(time.time() * 1000))
+        user = User(**allowed, auth_provider="GUEST", created_at=utc_now())
         return UserService._save(user, "Email already exists", "EMAIL_ALREADY_EXISTS")
 
     @staticmethod

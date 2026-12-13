@@ -1,11 +1,10 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import math
-import time
+from app.utils.datetime_utils import utc_now, to_utc
 
 from app.repositories.analytics_repository import AnalyticsRepository
 
 
-DAY_MS = 86_400_000
 EBBINGHAUS_CURVE_DAYS = (0, 1, 3, 7, 14, 21, 30)
 
 
@@ -17,16 +16,12 @@ class AnalyticsServiceError(Exception):
         self.errors = errors
 
 
-def now_ms() -> int:
-    return int(time.time() * 1000)
-
-
-def compute_streaks(timestamps_ms: list[int], today_utc: date) -> tuple[int, int]:
+def compute_streaks(timestamps: list[datetime], today_utc: date) -> tuple[int, int]:
     """Compute current and longest UTC daily study streaks from activity timestamps."""
-    if not timestamps_ms:
+    if not timestamps:
         return 0, 0
 
-    active_days = sorted({datetime.fromtimestamp(ts / 1000, tz=timezone.utc).date() for ts in timestamps_ms})
+    active_days = sorted({to_utc(ts).date() for ts in timestamps})
     day_set = set(active_days)
 
     anchor = today_utc if today_utc in day_set else (today_utc - timedelta(days=1) if (today_utc - timedelta(days=1)) in day_set else None)
@@ -50,7 +45,7 @@ def compute_streaks(timestamps_ms: list[int], today_utc: date) -> tuple[int, int
     return current_streak, longest_streak
 
 
-def compute_ebbinghaus_retention(nodes, current_ms: int) -> dict:
+def compute_ebbinghaus_retention(nodes, current_time: datetime) -> dict:
     """Estimate current Ebbinghaus retention R = exp(-t / S) and 30-day forgetting curve."""
     reviewed = [node for node in nodes if node.last_reviewed_at is not None]
     if not reviewed:
@@ -68,7 +63,7 @@ def compute_ebbinghaus_retention(nodes, current_ms: int) -> dict:
     stabilities = []
     for node in reviewed:
         stability_days = 1.0 + (max(0, min(100, node.mastery_score)) / 100.0) * 13.0
-        elapsed_days = max(0.0, (current_ms - node.last_reviewed_at) / DAY_MS)
+        elapsed_days = max(0.0, (current_time - to_utc(node.last_reviewed_at)).total_seconds() / 86400)
         retention = math.exp(-elapsed_days / stability_days) * 100.0
         retentions.append(retention)
         stabilities.append(stability_days)
@@ -101,17 +96,17 @@ class AnalyticsService:
             if subject.user_id != actor_id:
                 raise AnalyticsServiceError("Forbidden", "FORBIDDEN", 403)
 
-        current_ms = now_ms()
-        today_utc = datetime.fromtimestamp(current_ms / 1000, tz=timezone.utc).date()
+        current_time = utc_now()
+        today_utc = current_time.date()
 
         timestamps = AnalyticsRepository.activity_timestamps(actor_id, subject_id)
         current_streak, longest_streak = compute_streaks(timestamps, today_utc)
         total_minutes, completed_sessions = AnalyticsRepository.study_time_summary(actor_id, subject_id)
         nodes = AnalyticsRepository.concept_nodes_for_user(actor_id, subject_id)
         due_concepts_count = sum(
-            1 for node in nodes if node.next_review_at is not None and node.next_review_at <= current_ms
+            1 for node in nodes if node.next_review_at is not None and to_utc(node.next_review_at) <= current_time
         )
-        retention = compute_ebbinghaus_retention(nodes, current_ms)
+        retention = compute_ebbinghaus_retention(nodes, current_time)
         weak_concepts = AnalyticsRepository.weak_concepts(actor_id, subject_id=subject_id, limit=10)
 
         return {

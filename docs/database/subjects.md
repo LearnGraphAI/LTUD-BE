@@ -5,7 +5,7 @@
 - Physical table: `public.subjects`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`Subject`).
-- Migration revision: not established.
+- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
@@ -22,8 +22,8 @@ CREATE TABLE subjects (
     description TEXT,
     color_hex TEXT NOT NULL DEFAULT '#4F46E5',
     coverage_percent INTEGER NOT NULL DEFAULT 0 CHECK (coverage_percent BETWEEN 0 AND 100),
-    created_at BIGINT NOT NULL,
-    updated_at BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 ```
@@ -53,5 +53,5 @@ CREATE INDEX idx_subjects_user ON subjects(user_id);
 ## Agent instructions
 
 - Read linked table specifications before changing relationships.
-- Preserve epoch milliseconds, identity IDs and database constraints.
+- Preserve TIMESTAMPTZ instants, identity IDs and database constraints.
 - Update both ends of affected references and the migration together.

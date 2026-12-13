@@ -1,4 +1,5 @@
 from marshmallow import RAISE, Schema, ValidationError, fields, validates
+from app.utils.datetime_utils import iso_utc
 
 
 def _validate_nonblank(value: str, label: str, max_length: int) -> str:
@@ -75,8 +76,8 @@ def serialize_flashcard(card) -> dict:
         "interval_days": card.interval_days,
         "ease_factor": card.ease_factor,
         "lapses": card.lapses,
-        "last_reviewed_at": card.last_reviewed_at,
-        "next_review_at": card.next_review_at,
-        "created_at": card.created_at,
-        "updated_at": card.updated_at,
+        "last_reviewed_at": iso_utc(card.last_reviewed_at),
+        "next_review_at": iso_utc(card.next_review_at),
+        "created_at": iso_utc(card.created_at),
+        "updated_at": iso_utc(card.updated_at),
     }

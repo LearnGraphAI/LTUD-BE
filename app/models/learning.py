@@ -1,6 +1,8 @@
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db
+from app.models.time_types import TIMESTAMP
+from app.utils.datetime_utils import utc_now
 
 BIGINT_ID = db.BigInteger().with_variant(db.Integer, "sqlite")
 JSON_VARIANT = JSONB().with_variant(db.JSON(), "sqlite")
@@ -20,8 +22,8 @@ class Subject(db.Model):
     description = db.Column(db.Text, nullable=True)
     color_hex = db.Column(db.Text, nullable=False, default="#4F46E5", server_default="#4F46E5")
     coverage_percent = db.Column(db.Integer, nullable=False, default=0, server_default="0")
-    created_at = db.Column(db.BigInteger, nullable=False)
-    updated_at = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
+    updated_at = db.Column(TIMESTAMP, nullable=False, onupdate=utc_now)
 
 
 class DocumentScan(db.Model):
@@ -37,7 +39,7 @@ class DocumentScan(db.Model):
     image_path = db.Column(db.Text, nullable=False)
     extracted_markdown = db.Column(db.Text, nullable=True)
     status = db.Column(db.Text, nullable=False, default="PENDING", server_default="PENDING")
-    created_at = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
 
 
 class ConceptNode(db.Model):
@@ -61,9 +63,9 @@ class ConceptNode(db.Model):
     mastery_score = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     pos_x = db.Column(db.Float, nullable=False, default=0.0, server_default="0.0")
     pos_y = db.Column(db.Float, nullable=False, default=0.0, server_default="0.0")
-    last_reviewed_at = db.Column(db.BigInteger, nullable=True)
-    next_review_at = db.Column(db.BigInteger, nullable=True)
-    created_at = db.Column(db.BigInteger, nullable=False)
+    last_reviewed_at = db.Column(TIMESTAMP, nullable=True)
+    next_review_at = db.Column(TIMESTAMP, nullable=True)
+    created_at = db.Column(TIMESTAMP, nullable=False)
 class DiagnosticQuestion(db.Model):
     __tablename__ = "diagnostic_questions"
     __table_args__ = (
@@ -95,7 +97,7 @@ class QuizAttempt(db.Model):
     is_correct = db.Column(db.Boolean, nullable=False)
     ai_feedback = db.Column(db.Text, nullable=True)
     root_cause_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="SET NULL"), nullable=True)
-    timestamp = db.Column(db.BigInteger, nullable=False)
+    timestamp = db.Column(TIMESTAMP, nullable=False)
 
 
 class StudySession(db.Model):
@@ -107,5 +109,5 @@ class StudySession(db.Model):
     duration_minutes = db.Column(db.Integer, nullable=False, default=15, server_default="15")
     lesson_content_json = db.Column(JSON_VARIANT, nullable=False)
     is_completed = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("false"))
-    created_at = db.Column(db.BigInteger, nullable=False)
-    completed_at = db.Column(db.BigInteger, nullable=True)
+    created_at = db.Column(TIMESTAMP, nullable=False)
+    completed_at = db.Column(TIMESTAMP, nullable=True)
