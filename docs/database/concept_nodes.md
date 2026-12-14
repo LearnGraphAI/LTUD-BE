@@ -5,7 +5,7 @@
 - Physical table: `public.concept_nodes`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`ConceptNode`).
-- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
+- Migration revisions: `0002_timestamptz` and `0003_graph_upload_columns` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 

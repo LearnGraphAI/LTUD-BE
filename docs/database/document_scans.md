@@ -5,11 +5,13 @@
 - Physical table: `public.document_scans`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DocumentScan`).
-- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
+- Migration revisions: `0002_timestamptz` and `0003_graph_upload_columns` (after reviewed `0001_baseline` stamp).
 
 ## Purpose and invariants
 
 Stores scanned material metadata, Cloudflare R2 object key (`storage_key`), and extracted Markdown/LaTeX (`extracted_markdown`). Raw image/PDF bytes are stored in a private Cloudflare R2 bucket, not in PostgreSQL or Android-local paths; short-lived presigned URLs are generated dynamically by Flask.
+
+Migration `0003_graph_upload_columns` retains the old `image_path` column on existing databases, makes it nullable for new scans, and copies its value into `storage_key` for legacy rows. Legacy local paths may not identify R2 objects; those documents need re-uploading for a working temporary file URL.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 

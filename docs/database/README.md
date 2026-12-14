@@ -2,7 +2,7 @@
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
 - Baseline: `docker/init/001_schema.sql`; eight learning tables, four authentication tables and flashcards.
-- Migration history: reviewed baseline `0001_baseline`, then `0002_timestamptz` for all absolute timestamp columns. Stamp only a verified existing baseline.
+- Migration history: reviewed baseline `0001_baseline`, `0002_timestamptz` for absolute timestamps, then `0003_graph_upload_columns` for existing databases with the older scan/graph schema. Stamp only a verified existing baseline.
 - Read affected table files and their references. The template is not a physical table.
 - Use TIMESTAMPTZ UTC instants, BIGINT identity IDs, JSONB for JSON fields, BOOLEAN for flags. Keep users.id as TEXT.
 - Source DDL takes precedence for auth_provider default (GUEST).
