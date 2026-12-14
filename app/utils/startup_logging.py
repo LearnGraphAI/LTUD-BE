@@ -50,3 +50,9 @@ def log_startup_status(app, backend_url, swagger_url):
     logger.info("SMTP configuration: %s", "invalid" if smtp_invalid else "configured")
     if smtp_invalid:
         logger.warning("SMTP configuration missing or invalid: %s", ", ".join(dict.fromkeys(smtp_invalid)))
+
+    r2_required = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_ENDPOINT_URL")
+    r2_missing = [key for key in r2_required if not str(app.config.get(key) or "").strip()]
+    logger.info("R2 storage configuration: %s", "missing" if r2_missing else "configured")
+    if r2_missing:
+        logger.warning("R2 storage configuration missing: %s", ", ".join(r2_missing))

@@ -1,3 +1,4 @@
+from flask import current_app
 from flask_jwt_extended import get_jwt_identity
 from marshmallow import ValidationError
 
@@ -70,6 +71,6 @@ class SubjectController:
     @staticmethod
     def delete_subject(subject_id: int):
         return SubjectController._run(
-            lambda: SubjectService.delete_subject(subject_id, get_jwt_identity()),
+            lambda: SubjectService.delete_subject(subject_id, get_jwt_identity(), current_app.config),
             message="Subject deleted",
         )

@@ -238,7 +238,7 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
             DocumentScan(
                 subject_id=s_owner.id,
                 title="Graph Traversals PDF",
-                image_path="scans/g.png",
+                storage_key="scans/g.png",
                 extracted_markdown="BFS and DFS",
                 status="COMPLETED",
                 created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
@@ -246,7 +246,7 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
             DocumentScan(
                 subject_id=s_other.id,
                 title="Graph Private Scan",
-                image_path="scans/p.png",
+                storage_key="scans/p.png",
                 status="COMPLETED",
                 created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),

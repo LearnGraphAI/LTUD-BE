@@ -27,6 +27,7 @@ CREATE TABLE concept_nodes (
     mastery_score INTEGER NOT NULL DEFAULT 0 CHECK (mastery_score BETWEEN 0 AND 100),
     pos_x DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     pos_y DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    pos_z DOUBLE PRECISION NOT NULL DEFAULT 0.5,
     last_reviewed_at TIMESTAMPTZ,
     next_review_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL,

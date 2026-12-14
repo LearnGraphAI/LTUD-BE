@@ -4,7 +4,7 @@
 
 - Physical table: `public.concept_edges`
 - Baseline: `docker/init/001_schema.sql`
-- ORM model: not supplied; inspect repository before implementation.
+- ORM model: `app/models/learning.py` (`ConceptEdge`).
 - Migration revision: `0001_baseline` only; no timestamp columns.
 
 ## Purpose and invariants

@@ -2,7 +2,9 @@ from app.utils.datetime_utils import utc_now
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.learning import Subject
+from app.repositories.graph_repository import GraphRepository
 from app.repositories.subject_repository import SubjectRepository
+from app.services.storage_service import StorageService
 
 
 class SubjectServiceError(Exception):
@@ -107,11 +109,19 @@ class SubjectService:
         return subject, doc_count, gap_count
 
     @staticmethod
-    def delete_subject(subject_id: int, actor_id: str) -> None:
+    def delete_subject(subject_id: int, actor_id: str, config: dict | None = None) -> None:
         subject, _doc_count, _gap_count = SubjectService._owned_subject_row(subject_id, actor_id)
+        storage_keys = [
+            scan.storage_key
+            for scan in GraphRepository.list_scans_by_subject(subject_id)
+            if scan.storage_key
+        ]
         try:
             SubjectRepository.delete(subject)
             SubjectRepository.commit()
         except SQLAlchemyError as exc:
             SubjectRepository.rollback()
             raise SubjectServiceError("Database unavailable", "DATABASE_UNAVAILABLE", 503) from exc
+
+        if config and storage_keys:
+            StorageService.delete_objects(config, storage_keys)

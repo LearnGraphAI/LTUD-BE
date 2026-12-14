@@ -35,7 +35,9 @@ def create_app(config_override=None, log_startup=True):
     from app.routes.health_routes import health_bp
     from app.routes.user_routes import user_bp
     from app.routes.auth_routes import auth_bp
+    from app.routes.ai_routes import ai_bp
     from app.routes.subject_routes import subject_bp
+    from app.routes.graph_routes import graph_bp
     from app.routes.flashcard_routes import flashcard_bp
     from app.routes.analytics_routes import analytics_bp
     from app.models.auth import AuthSession
@@ -94,7 +96,9 @@ def create_app(config_override=None, log_startup=True):
     app.register_blueprint(health_bp, url_prefix="/api/v1")
     app.register_blueprint(user_bp, url_prefix="/api/v1")
     app.register_blueprint(auth_bp, url_prefix="/api/v1")
+    app.register_blueprint(ai_bp, url_prefix="/api/v1")
     app.register_blueprint(subject_bp, url_prefix="/api/v1")
+    app.register_blueprint(graph_bp, url_prefix="/api/v1")
     app.register_blueprint(flashcard_bp, url_prefix="/api/v1")
     app.register_blueprint(analytics_bp, url_prefix="/api/v1")
 
@@ -118,5 +122,20 @@ def create_app(config_override=None, log_startup=True):
         db.session.execute(delete(AuthSession).where(AuthSession.expires_at < cutoff))
         db.session.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at < cutoff))
         db.session.commit()
+
+    @app.cli.command("scans-cleanup")
+    def scans_cleanup():
+        """Remove stale PENDING/PROCESSING/FAILED document_scans older than 24 hours and delete their R2 objects."""
+        from app.repositories.graph_repository import GraphRepository
+        from app.services.storage_service import StorageService
+        from app.utils.datetime_utils import utc_now
+
+        cutoff = utc_now() - timedelta(hours=24)
+        stale_scans = GraphRepository.list_stale_unfinished_scans(cutoff)
+        keys = [s.storage_key for s in stale_scans if s.storage_key]
+        for scan in stale_scans:
+            GraphRepository.delete_scan(scan)
+        db.session.commit()
+        StorageService.delete_objects(app.config, keys)
 
     return app
