@@ -90,7 +90,7 @@ def update_me():
 
 @user_bp.route("/users", methods=["GET"])
 def list_users():
-    """List guest profiles with bounded pagination; registered accounts are excluded.
+    """List legacy guest profiles with bounded pagination; managed guests and registered accounts are excluded.
     ---
     tags: [Users]
     parameters:
@@ -112,11 +112,12 @@ def list_users():
 
 @user_bp.route("/users", methods=["POST"])
 def create_user():
-    """Create a guest profile. id is supplied by the client.
+    """Create a guest profile. Managed IDs require X-Guest-Token and support retry.
     ---
     tags: [Users]
     consumes: [application/json]
     parameters:
+      - {name: X-Guest-Token, in: header, type: string, required: false, description: Required for guest_v1_ IDs; 32 random bytes encoded as unpadded base64url}
       - in: body
         name: body
         required: true
@@ -130,7 +131,10 @@ def create_user():
             university: {type: string, x-nullable: true}
             major: {type: string, x-nullable: true}
     responses:
+      200: {description: Existing managed guest returned on identical retry, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
       201: {description: Created, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
+      401: {description: Managed guest token required, schema: {$ref: '#/definitions/Envelope'}}
+      403: {description: Managed guest token invalid, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: ID conflict, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Validation error, schema: {$ref: '#/definitions/Envelope'}}
     """
@@ -142,10 +146,12 @@ def create_user():
 
 @user_bp.route("/users/<string:user_id>", methods=["GET"])
 def get_user(user_id):
-    """Get a user by ID; registered accounts require the owner's access JWT.
+    """Get a user by ID; managed guests require their device token.
     ---
     tags: [Users]
-    parameters: [{name: user_id, in: path, type: string, required: true}]
+    parameters:
+      - {name: user_id, in: path, type: string, required: true}
+      - {name: X-Guest-Token, in: header, type: string, required: false, description: Required for guest_v1_ IDs}
     responses:
       200: {description: User, schema: {$ref: '#/definitions/SafeUserEnvelope'}}
       404: {description: Not found, schema: {$ref: '#/definitions/Envelope'}}
@@ -157,12 +163,13 @@ def get_user(user_id):
 
 @user_bp.route("/users/<string:user_id>", methods=["PATCH"])
 def update_user(user_id):
-    """Update writable profile fields; registered accounts require the owner's access JWT.
+    """Update writable profile fields; managed guests require their device token.
     ---
     tags: [Users]
     consumes: [application/json]
     parameters:
       - {name: user_id, in: path, type: string, required: true}
+      - {name: X-Guest-Token, in: header, type: string, required: false, description: Required for guest_v1_ IDs}
       - in: body
         name: body
         required: true
@@ -188,10 +195,12 @@ def update_user(user_id):
 
 @user_bp.route("/users/<string:user_id>", methods=["DELETE"])
 def delete_user(user_id):
-    """Delete a user profile; registered accounts require the owner's access JWT.
+    """Delete a user profile; managed guests require their device token.
     ---
     tags: [Users]
-    parameters: [{name: user_id, in: path, type: string, required: true}]
+    parameters:
+      - {name: user_id, in: path, type: string, required: true}
+      - {name: X-Guest-Token, in: header, type: string, required: false, description: Required for guest_v1_ IDs}
     responses:
       200: {description: Deleted, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Not found, schema: {$ref: '#/definitions/Envelope'}}

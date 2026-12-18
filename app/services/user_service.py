@@ -37,12 +37,22 @@ class UserService:
         return user
 
     @staticmethod
-    def create(values: dict):
-        if UserRepository.get(values["id"]):
+    def create(values: dict, idempotent: bool = False):
+        existing = UserRepository.get(values["id"])
+        if existing and idempotent and existing.auth_provider == "GUEST":
+            return existing, False
+        if existing:
             raise UserServiceError("User ID already exists", "USER_ALREADY_EXISTS", 409)
         allowed = {key: values[key] for key in ("id", "full_name", "avatar_url", "university", "major") if key in values}
         user = User(**allowed, auth_provider="GUEST", created_at=utc_now())
-        return UserService._save(user, "Email already exists", "EMAIL_ALREADY_EXISTS")
+        try:
+            return UserService._save(user, "Email already exists", "EMAIL_ALREADY_EXISTS"), True
+        except UserServiceError as exc:
+            if idempotent and exc.status_code == 409:
+                existing = UserRepository.get(values["id"])
+                if existing and existing.auth_provider == "GUEST":
+                    return existing, False
+            raise
 
     @staticmethod
     def get_me(actor_id: str) -> User:

@@ -1,4 +1,5 @@
 from app.extensions import db
+from sqlalchemy import not_
 from app.models.user import User
 
 
@@ -9,7 +10,9 @@ class UserRepository:
 
     @staticmethod
     def list_users(offset: int, limit: int) -> tuple[list[User], int]:
-        query = User.query.filter_by(auth_provider="GUEST").order_by(User.created_at.desc(), User.id.asc())
+        query = User.query.filter_by(auth_provider="GUEST").filter(
+            not_(User.id.like("guest\\_v1\\_%", escape="\\"))
+        ).order_by(User.created_at.desc(), User.id.asc())
         total = query.count()
         return query.offset(offset).limit(limit).all(), total
 
