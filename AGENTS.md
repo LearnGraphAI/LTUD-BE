@@ -6,9 +6,9 @@ These instructions apply to the entire BE repository. All paths are relative to 
 
 ## Workspace and file location
 
-- Make all repository reads and edits for this project directly in `C:\Users\Acer\Documents\GitHub\LTUD-BE`.
+- Make all repository reads and edits in the existing backend checkout that contains this `AGENTS.md`, `app/`, and `docs/`.
 - Do not create or switch to a separate workspace, worktree, checkout, or copied project directory unless the user explicitly asks for it.
-- If the active tool workspace points elsewhere, explicitly set the command working directory to the repository path above; do not treat the active workspace directory as authorization to create another workspace.
+- If the active tool workspace points elsewhere, set the command working directory explicitly to the backend checkout root. Use the checkout location supplied by the user or the active workspace context.
 
 ## Required reading
 
