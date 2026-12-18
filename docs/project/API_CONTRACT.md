@@ -143,6 +143,8 @@ Guest creation accepts a client-supplied ID; list results include guests only an
 
 ## Document scans and knowledge graph (access JWT; subject owner only)
 
+`GET /subjects/{subject_id}/study-sessions` returns only completed learning sessions owned through the subject, ordered by `completed_at` descending and then `id` descending. Optional `page` starts at 1 and `limit` defaults to 100 with a maximum of 100. The six-field envelope has `data.sessions[]` with `id`, `subject_id`, `duration_minutes`, `created_at`, and `completed_at`. Timestamps use UTC ISO 8601. Empty history returns `sessions: []`. `meta.pagination` contains `page`, `limit`, `total_items`, `total_pages`, `has_next`, and `has_previous`. Missing authentication returns 401, cross-owner access 403, missing subject 404, and invalid pagination 422.
+
 All paths below use the `/api/v1` base path and the shared six-field envelope. Create a subject with `POST /subjects` first. These routes are synchronous; extraction returns a preview and does not save nodes or Markdown until graph commit.
 
 | Method and path | Purpose and request | Success `data` | Common failures |

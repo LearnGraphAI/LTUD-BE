@@ -9,6 +9,7 @@ from app.schemas.subject_schema import (
 )
 from app.services.subject_service import SubjectService, SubjectServiceError
 from app.utils.response import error_response, success_response
+from app.utils.datetime_utils import iso_utc
 
 
 class SubjectController:
@@ -43,6 +44,22 @@ class SubjectController:
         return SubjectController._run(
             lambda: SubjectService.get_subject(subject_id, get_jwt_identity())
         )
+
+    @staticmethod
+    def list_study_sessions(subject_id: int, page: int, limit: int):
+        try:
+            sessions, meta = SubjectService.list_study_sessions(
+                subject_id, get_jwt_identity(), page, limit
+            )
+        except SubjectServiceError as exc:
+            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+        return success_response(data={"sessions": [{
+            "id": session.id,
+            "subject_id": session.subject_id,
+            "duration_minutes": session.duration_minutes,
+            "created_at": iso_utc(session.created_at),
+            "completed_at": iso_utc(session.completed_at),
+        } for session in sessions]}, meta=meta)
 
     @staticmethod
     def create_subject(payload: dict):

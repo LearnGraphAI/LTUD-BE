@@ -3,7 +3,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models.learning import ConceptNode, DocumentScan
+from app.models.learning import ConceptNode, DocumentScan, StudySession
 from app.services.email_service import EmailService
 
 
@@ -51,6 +51,49 @@ def _login_user(client, delivered, email, full_name="Student"):
     )
     assert login.status_code == 200, login.json
     return login.json["data"]
+
+
+def test_study_history_contains_only_completed_owner_sessions(subject_client):
+    client, delivered, app = subject_client
+    owner = _login_user(client, delivered, "history-owner@example.com")
+    owner_headers = {"Authorization": f"Bearer {owner['access_token']}"}
+    subject_id = client.post("/api/v1/subjects", headers=owner_headers,
+                             json={"name": "Calculus"}).json["data"]["id"]
+    other = _login_user(client, delivered, "history-other@example.com")
+    other_headers = {"Authorization": f"Bearer {other['access_token']}"}
+
+    path = f"/api/v1/subjects/{subject_id}/study-sessions"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=other_headers).status_code == 403
+    assert client.get("/api/v1/subjects/999999/study-sessions", headers=owner_headers).status_code == 404
+    assert client.get(path + "?page=0", headers=owner_headers).status_code == 422
+    assert client.get(path + "?limit=101", headers=owner_headers).status_code == 422
+    empty = client.get(path, headers=owner_headers)
+    assert empty.status_code == 200
+    assert empty.json["data"] == {"sessions": []}
+
+    with app.app_context():
+        db.session.add(DocumentScan(subject_id=subject_id, title="AI document",
+                                    storage_key="scans/history.png", status="COMPLETED",
+                                    created_at=datetime(2026, 1, 1, tzinfo=timezone.utc)))
+        for minute, completed in ((1, True), (2, False), (3, True)):
+            db.session.add(StudySession(
+                subject_id=subject_id, target_node_ids_json=[], duration_minutes=minute,
+                lesson_content_json={}, is_completed=completed,
+                created_at=datetime(2026, 1, minute, tzinfo=timezone.utc),
+                completed_at=datetime(2026, 1, minute, 1, tzinfo=timezone.utc) if completed else None,
+            ))
+        db.session.commit()
+
+    first = client.get(path + "?limit=1", headers=owner_headers)
+    assert first.status_code == 200
+    assert len(first.json["data"]["sessions"]) == 1
+    assert first.json["data"]["sessions"][0]["duration_minutes"] == 3
+    assert first.json["data"]["sessions"][0]["completed_at"] == "2026-01-03T01:00:00.000Z"
+    assert first.json["meta"]["pagination"]["total_items"] == 2
+    assert first.json["meta"]["pagination"]["has_next"] is True
+    second = client.get(path + "?page=2&limit=1", headers=owner_headers)
+    assert [s["duration_minutes"] for s in second.json["data"]["sessions"]] == [1]
 
 
 def test_subjects_crud_stats_search_and_sort(subject_client):

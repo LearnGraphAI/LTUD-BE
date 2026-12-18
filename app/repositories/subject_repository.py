@@ -1,10 +1,21 @@
 from sqlalchemy import case, func, or_, select
 
 from app.extensions import db
-from app.models.learning import ConceptNode, DocumentScan, Subject
+from app.models.learning import ConceptNode, DocumentScan, StudySession, Subject
 
 
 class SubjectRepository:
+    @staticmethod
+    def list_completed_study_sessions(subject_id: int, offset: int, limit: int):
+        filters = (StudySession.subject_id == subject_id, StudySession.is_completed.is_(True))
+        total = db.session.scalar(select(func.count(StudySession.id)).where(*filters))
+        sessions = db.session.scalars(
+            select(StudySession).where(*filters)
+            .order_by(StudySession.completed_at.desc(), StudySession.id.desc())
+            .offset(offset).limit(limit)
+        ).all()
+        return sessions, int(total)
+
     @staticmethod
     def get(subject_id: int) -> Subject | None:
         return db.session.get(Subject, subject_id)

@@ -82,6 +82,35 @@ def get_subject(subject_id: int):
     return SubjectController.get_subject(subject_id)
 
 
+@subject_bp.get("/subjects/<int:subject_id>/study-sessions")
+@jwt_required()
+def list_study_sessions(subject_id: int):
+    """List completed learning sessions for a user-owned subject, newest first.
+    ---
+    tags: [Subjects]
+    security: [{Bearer: []}]
+    produces: [application/json]
+    parameters:
+      - {name: subject_id, in: path, type: integer, required: true}
+      - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
+      - {name: limit, in: query, type: integer, required: false, default: 100, minimum: 1, maximum: 100}
+    responses:
+      200:
+        description: Completed sessions with pagination metadata
+        schema: {$ref: '#/definitions/Envelope'}
+      401: {description: Authentication required, schema: {$ref: '#/definitions/Envelope'}}
+      403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
+      404: {description: Subject not found, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: Invalid query parameters, schema: {$ref: '#/definitions/Envelope'}}
+    """
+    try:
+        page = _query_int("page", 1, 1)
+        limit = _query_int("limit", 100, 1, 100)
+    except ValueError as exc:
+        return error_response("Invalid query parameters", "VALIDATION_ERROR", 422, {"query": [str(exc)]})
+    return SubjectController.list_study_sessions(subject_id, page, limit)
+
+
 @subject_bp.route("/subjects", methods=["POST"])
 @jwt_required()
 def create_subject():
