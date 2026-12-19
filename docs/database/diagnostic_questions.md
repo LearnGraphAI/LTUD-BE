@@ -6,6 +6,7 @@
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DiagnosticQuestion`).
 - Migration revision: `0008_diagnostics` adds quiz grouping, creation time and follow-up links.
+- Revision `0009_root_cause` adds prerequisite MCQs. Set `probe_for_question_id` to the failed question in the same quiz and `probe_reason` to the hypothesis. Keep `parent_question_id` null for these probes. Limit each source to one probe per prerequisite.
 
 ## Purpose and invariants
 
@@ -20,6 +21,9 @@ CREATE TABLE diagnostic_questions (
     quiz_id TEXT,
     created_at TIMESTAMPTZ,
     parent_question_id BIGINT UNIQUE REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
+    probe_for_question_id BIGINT REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
+    probe_reason TEXT,
+    CONSTRAINT uq_question_probe_node UNIQUE (probe_for_question_id, node_id),
     question_text TEXT NOT NULL,
     question_type TEXT NOT NULL DEFAULT 'MCQ' CHECK (question_type IN ('MCQ', 'SOCRATIC_OPEN')),
     options_json JSONB,
@@ -36,6 +40,7 @@ CREATE TABLE diagnostic_questions (
 |---|---|---|---|---|---|
 | [concept_nodes](concept_nodes.md) | `node_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [diagnostic_questions](diagnostic_questions.md) | `parent_question_id` | `id` | optional 1:1 | SET NULL | NO ACTION |
+| [diagnostic_questions](diagnostic_questions.md) | `probe_for_question_id` | `id` | optional N:1 | SET NULL | NO ACTION |
 
 ## Inbound references
 
@@ -43,6 +48,7 @@ CREATE TABLE diagnostic_questions (
 |---|---|---|---|---|---|
 | [quiz_attempts](quiz_attempts.md) | `question_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [diagnostic_questions](diagnostic_questions.md) | `parent_question_id` | `id` | optional 1:1 | SET NULL | NO ACTION |
+| [diagnostic_questions](diagnostic_questions.md) | `probe_for_question_id` | `id` | optional N:1 | SET NULL | NO ACTION |
 
 ## Indexes
 

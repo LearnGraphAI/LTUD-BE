@@ -217,7 +217,7 @@ Mở **Servers → LearnGraph PostgreSQL → Databases → learngraph_db → Sch
 
 ### Chọn cách thiết lập PostgreSQL
 
-Hai cách cùng đưa database đến revision `0008_diagnostics`. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử.
+Hai cách cùng đưa database đến revision `0009_root_cause`. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử. Xem [phân tích lỗi và lộ trình học](docs/project/LEARNING_PATH.md) để kiểm chứng kiến thức tiên quyết sau khi trả lời sai.
 
 | Nhu cầu | Cách thực hiện |
 |---|---|
@@ -299,7 +299,7 @@ Kiểm tra bản sao lưu và revision hiện tại. Với database đã có rev
 .\.venv\Scripts\python.exe -m flask --app run:app db current
 ```
 
-Kết quả mong đợi là `0008_diagnostics (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề và điểm. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
+Kết quả mong đợi là `0009_root_cause (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề, điểm và phân tích lỗi. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
 
 Nếu `db current` không có kết quả với DB cũ, kiểm tra đúng database, backup và lịch sử schema trước khi tiếp tục. Chỉ với DB cũ chưa dùng Alembic đã xác minh khớp baseline `0001_baseline`, chạy `.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline` một lần rồi nâng cấp. Không stamp lại DB có revision. Bản nâng cấp từ hệ thống cũ giữ lại cột `image_path` nếu có. Một số migration chặn downgrade để bảo vệ dữ liệu, nên dùng bản sao lưu đã kiểm tra khi cần phục hồi.
 

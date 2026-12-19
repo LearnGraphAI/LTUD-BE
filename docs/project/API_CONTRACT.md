@@ -232,6 +232,17 @@ Example response from `GET /subjects/3/summary`
 
 Standalone layout request accepts 1–1000 `nodes` with `canonical_key` and optional nullable `pos_x`, `pos_y`, `pos_z` in [0, 1], plus up to 5000 `edges` in the same shape as above. It returns the AI layout's nodes (positions and computed presentation fields), edges and warnings. It does not check subject ownership because no subject ID is supplied; it requires a valid access JWT and does not persist coordinates. Commit already performs layout by default, so clients normally do not need this route.
 
+## Root cause analysis and personalized learning path
+
+Use the same owner JWT and envelope as diagnostic quizzes. See [verification, examples and study order](LEARNING_PATH.md).
+
+| Operation | Input | Success |
+| --- | --- | --- |
+| POST `/subjects/{subject_id}/quiz-attempts/{attempt_id}/root-cause` | Empty body or `{}` | 200, saved analysis and verification questions |
+| GET `/subjects/{subject_id}/quiz-attempts/{attempt_id}/root-cause` | Scored attempt ID | 200, analysis with current verification status |
+| GET `/subjects/{subject_id}/knowledge-gaps` | No parameters | 200, all active GAP and FRAGILE nodes in study order |
+| GET `/subjects/{subject_id}/learning-path` | Optional `duration_minutes` of 10, 15 (default) or 20 | 200, timed steps |
+
 ## Diagnostic quizzes (access JWT, subject owner only)
 
 | Operation | Input | Success |

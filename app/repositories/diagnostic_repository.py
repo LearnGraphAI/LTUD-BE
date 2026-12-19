@@ -4,7 +4,7 @@ from sqlalchemy import Row, Select, and_, func, select
 from sqlalchemy.orm import aliased
 
 from app.extensions import db
-from app.models.learning import ConceptNode, DiagnosticQuestion, DocumentConcept, QuizAttempt, Subject
+from app.models.learning import ConceptEdge, ConceptNode, DiagnosticQuestion, DocumentConcept, QuizAttempt, Subject
 
 
 def subject(subject_id: int, lock: bool = False) -> Subject | None:
@@ -46,6 +46,37 @@ def question(subject_id: int, quiz_id: str, question_id: int) -> Row | None:
                                    child.quiz_id == quiz_id, child.node_id == ConceptNode.id))
             .where(DiagnosticQuestion.quiz_id == quiz_id, DiagnosticQuestion.id == question_id))
     return db.session.execute(stmt).one_or_none()
+
+
+def attempt(subject_id: int, attempt_id: int) -> Row | None:
+    return db.session.execute(_questions(subject_id).where(QuizAttempt.id == attempt_id)
+                              .execution_options(populate_existing=True)).one_or_none()
+
+
+def probes(subject_id: int, quiz_id: str, source_id: int) -> list:
+    stmt = _questions(subject_id).where(DiagnosticQuestion.quiz_id == quiz_id,
+                                        DiagnosticQuestion.probe_for_question_id == source_id)
+    return db.session.execute(stmt.order_by(DiagnosticQuestion.id)).all()
+
+
+def active_nodes(sid: int) -> dict:
+    stmt = select(ConceptNode.id, ConceptNode.title, ConceptNode.canonical_key, ConceptNode.mastery_status,
+                  ConceptNode.mastery_score).where(ConceptNode.subject_id == sid, ConceptNode.is_archived.is_(False))
+    return {row.id: row for row in db.session.execute(stmt)}
+
+
+def prerequisites(sid: int) -> list:
+    stmt = select(ConceptEdge.source_node_id, ConceptEdge.target_node_id).where(
+        ConceptEdge.subject_id == sid, ConceptEdge.relation_type == "PREREQUISITE")
+    return db.session.execute(stmt.order_by(ConceptEdge.source_node_id)).all()
+
+
+def confirmed_causes(sid: int) -> list:
+    stmt = (select(QuizAttempt.node_id, QuizAttempt.root_cause_node_id)
+            .join(ConceptNode, ConceptNode.id == QuizAttempt.node_id)
+            .where(ConceptNode.subject_id == sid, QuizAttempt.root_cause_node_id.is_not(None),
+                   QuizAttempt.score < 100).distinct())
+    return db.session.execute(stmt).all()
 
 
 def history(subject_id: int, page: int, limit: int) -> tuple[list, int]:

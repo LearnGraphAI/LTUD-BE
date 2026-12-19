@@ -75,6 +75,24 @@ class PrivateQuestion(Schema):
             raise ValidationError("Unexpected open question options.")
 
 
+class PathQuery(Schema):
+    duration_minutes = fields.Integer(load_default=15, validate=validate.OneOf((10, 15, 20)))
+
+
+class Hypothesis(Schema):
+    canonical_key = text_field(128)
+    reason = text_field(1000)
+
+
+class MistakeAnalysis(Schema):
+    analysis = text_field()
+    hypotheses = fields.List(fields.Nested(Hypothesis), required=True, validate=validate.Length(max=3))
+
+
+class ProbeBatch(Schema):
+    questions = fields.List(fields.Nested(PrivateQuestion), required=True, validate=validate.Length(min=1, max=3))
+
+
 class GeneratedQuiz(Schema):
     questions = fields.List(fields.Nested(PrivateQuestion), required=True, validate=validate.Length(min=3, max=5))
 

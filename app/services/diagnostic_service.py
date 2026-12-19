@@ -17,6 +17,7 @@ from app.services.ai_service import AiService, AiServiceError
 from app.services.auth_service import limit_diagnostics
 from app.services.graph_errors import GraphServiceError
 from app.services.graph_service import update_coverage
+from app.services.learning_graph import LearningGraph
 from app.utils.datetime_utils import iso_utc, utc_now
 
 
@@ -138,7 +139,16 @@ def _submission(sid: int, quiz_id: str, values: dict) -> tuple:
         raise GraphServiceError("Concept is archived", "NODE_ARCHIVED")
     private = PrivateQuestion().dump(q)
     private["canonical_key"] = node.canonical_key
-    return node, attempt, child, {"question_id": q.id, "question": private, "user_answer": answer}
+    link = None
+    if q.probe_reason and not attempt:
+        source = repo.question(sid, quiz_id, q.probe_for_question_id)
+        if not source or not source[2] or source[2].is_correct or not source[2].mistake_analysis:
+            raise GraphServiceError("The original mistake is unavailable", "DIAGNOSTIC_CHANGED")
+        depths = LearningGraph(sid).suspects(source[1].id)
+        if node.id not in depths:
+            raise GraphServiceError("The prerequisite probe is stale", "DIAGNOSTIC_CHANGED")
+        link = source[2], depths
+    return node, attempt, child, link, {"question_id": q.id, "question": private, "user_answer": answer}
 
 
 def _evaluate(config: dict, payload: dict) -> dict:
@@ -188,10 +198,11 @@ def _answer_data(subject: Subject, node: ConceptNode, attempt: QuizAttempt, chil
 @_rollback_on_error
 def submit(actor: str, sid: int, quiz_id: str, values: dict, config: dict) -> tuple[dict, bool]:
     subject = _owned(actor, sid)
-    node, attempt, child, payload = _submission(sid, quiz_id, values)
+    node, attempt, child, link, payload = _submission(sid, quiz_id, values)
     if attempt:
         return _answer_data(subject, node, attempt, child), False
     node_id, key = node.id, node.canonical_key
+    origin_id = link[0].id if link else None
     prior = repo.prior_evidence(node_id, key)
     limit_diagnostics(actor, "answer", config["DIAGNOSTIC_ANSWERS_PER_HOUR"])
     grade = _evaluate(config, payload)
@@ -199,12 +210,13 @@ def submit(actor: str, sid: int, quiz_id: str, values: dict, config: dict) -> tu
 
     # Serialize with graph commits, deletions and other submissions after both network calls.
     subject = _owned(actor, sid, lock=True)
-    node, attempt, child, current = _submission(sid, quiz_id, values)
+    node, attempt, child, link, current = _submission(sid, quiz_id, values)
     if attempt:
         response = _answer_data(subject, node, attempt, child)
         db.session.rollback()
         return response, False
-    if current != payload or node.id != node_id or repo.prior_evidence(node_id, key) != prior:
+    if (current != payload or node.id != node_id or repo.prior_evidence(node_id, key) != prior
+            or (link[0].id if link else None) != origin_id):
         raise GraphServiceError("Evidence changed. Retry submission.", "DIAGNOSTIC_CHANGED")
 
     now = utc_now()
@@ -217,6 +229,12 @@ def submit(actor: str, sid: int, quiz_id: str, values: dict, config: dict) -> tu
     node.mastery_status = assessment["suggested_status"]
     node.last_reviewed_at = now
     repo.save([attempt, child] if child else [attempt])
+    if link and attempt.score == 0:
+        # Prefer the deepest verified prerequisite regardless of probe submission order.
+        origin, depths = link
+        previous = origin.root_cause_node_id
+        if previous not in depths or (depths[node_id], -node_id) > (depths[previous], -previous):
+            origin.root_cause_node_id = node_id
     update_coverage(subject, *repo.coverage_counts(sid))
     response = _answer_data(subject, node, attempt, child)
     db.session.commit()

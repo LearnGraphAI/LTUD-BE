@@ -1,7 +1,8 @@
 # PostgreSQL Schema Registry
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
-- Fresh database: `docker/init/001_schema.sql` creates 16 application tables and records `0008_diagnostics` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Fresh database: `docker/init/001_schema.sql` creates 16 application tables and records `0009_root_cause` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Revision `0009_root_cause` follows `0008_diagnostics`. It adds the analysis to [quiz attempts](quiz_attempts.md) and cross-concept probe links and reasons to [diagnostic questions](diagnostic_questions.md). All new columns are nullable.
 - Revision `0008_diagnostics` follows `0007_merge_scan_flashcards`. It adds quiz grouping, follow-up links, question creation time and partial credit. Leave unknown legacy fields null.
 - Existing database: back up the database and run `python -m flask --app run:app db upgrade`. The merge revision joins `0004_flashcards_table` and `0006_scan_previews`. Alembic applies the missing migrations from the other branch. Keep historical revision IDs unchanged.
 - The upload branch adds R2 metadata and the third coordinate in `0003_graph_upload_columns`, then creates flashcards if absent in `0004_flashcards_table`. Upgrades retain the optional legacy `image_path` column where present.

@@ -173,6 +173,9 @@ CREATE TABLE diagnostic_questions (
     quiz_id TEXT,
     created_at TIMESTAMPTZ,
     parent_question_id BIGINT UNIQUE REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
+    probe_for_question_id BIGINT REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
+    probe_reason TEXT,
+    CONSTRAINT uq_question_probe_node UNIQUE (probe_for_question_id, node_id),
     question_text TEXT NOT NULL,
     question_type TEXT NOT NULL DEFAULT 'MCQ' CHECK (question_type IN ('MCQ', 'SOCRATIC_OPEN')),
     options_json JSONB,
@@ -192,6 +195,7 @@ CREATE TABLE quiz_attempts (
     CONSTRAINT ck_attempt_score CHECK (score BETWEEN 0 AND 100 AND is_correct = (score = 100)),
     ai_feedback TEXT,
     root_cause_node_id BIGINT,
+    mistake_analysis TEXT,
     timestamp TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (node_id) REFERENCES concept_nodes(id) ON DELETE CASCADE,
     FOREIGN KEY (question_id) REFERENCES diagnostic_questions(id) ON DELETE CASCADE,
@@ -259,6 +263,6 @@ CREATE TABLE alembic_version (
     version_num VARCHAR(32) NOT NULL,
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
-INSERT INTO alembic_version (version_num) VALUES ('0008_diagnostics');
+INSERT INTO alembic_version (version_num) VALUES ('0009_root_cause');
 
 COMMIT;

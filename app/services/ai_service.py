@@ -82,6 +82,16 @@ class AiService:
         return cls._handle_upstream_response(resp)
 
     @classmethod
+    def analyze_mistake(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/analyze-mistake", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
+    def generate_probes(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/generate-probe-question", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
     def generate_quiz(cls, config: dict, payload: dict) -> dict:
         return cls._post_json(config, "/internal/v1/generate-diagnostic-quiz", payload,
                               int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))

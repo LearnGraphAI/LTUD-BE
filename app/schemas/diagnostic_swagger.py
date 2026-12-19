@@ -17,7 +17,24 @@ ATTEMPT = obj({
 })
 PAGINATION = obj({"page": ID, "limit": ID, "total_items": INTEGER, "total_pages": INTEGER,
                   "has_previous": BOOL, "has_next": BOOL})
+STEP = {"node_id": ID, "title": {**TEXT, "example": "Relaxation"}, "mastery_score": {**SCORE, "example": 35},
+        "mastery_status": {**TEXT, "example": "GAP"}, "is_root_cause": BOOL,
+        "action": {**TEXT, "enum": ["CHECK_PREREQUISITE", "REVIEW"]}}
+DURATION = {**INTEGER, "enum": [10, 15, 20], "default": 15}
+PROBE = obj({"title": TEXT, "reason": TEXT, "question": obj(QUESTION), "score": {**SCORE, "x-nullable": True},
+             "status": {**TEXT, "enum": ["PENDING", "STALE", "RULED_OUT", "CONFIRMED"]}})
 DIAGNOSTIC_DEFINITIONS = {
+    "CauseEnvelope": envelope(obj({
+        "attempt_id": ID, "node_id": ID, "quiz_id": QUIZ_ID,
+        "analysis": {**TEXT, "example": "Check how shorter routes change the estimate."},
+        "root_cause_node_id": {**ID, "x-nullable": True}, "probes": array(PROBE, maxItems=3),
+        "status": {**TEXT, "enum": ["NO_EVIDENCE", "PENDING", "INCONCLUSIVE", "CONFIRMED", "RULED_OUT"]},
+    })),
+    "LearningPathEnvelope": envelope(obj({
+        "duration_minutes": DURATION, "allocated_minutes": INTEGER, "remaining_count": INTEGER,
+        "steps": array(obj({**STEP, "minutes": {**INTEGER, "minimum": 2}})),
+    })),
+    "GapsEnvelope": envelope(obj({"gaps": array(obj(STEP))})),
     "GenerateDiagnostic": {
         "type": "object", "additionalProperties": False,
         "description": "Provide exactly one of node_ids or a completed scan_id.",
@@ -44,10 +61,23 @@ DIAGNOSTIC_DEFINITIONS = {
 }
 
 
-def operation(summary: str, response: str, *, detail=False, body=None, history=False) -> dict:
+def operation(summary: str, response: str, *, detail=False, body=None, history=False,
+              cause=False, analyze=False, path=False) -> dict:
     params = [{"name": "subject_id", "in": "path", "required": True, **ID}]
     errors = {401: "JWT required", 403: "FORBIDDEN", 404: "Subject, quiz, node, scan or question not found",
               422: "VALIDATION_ERROR or NO_CONCEPTS", 503: "DATABASE_UNAVAILABLE or SERVICE_UNAVAILABLE"}
+    if cause:
+        params.append({"name": "attempt_id", "in": "path", "required": True, **ID})
+        errors.update({404: "Subject, attempt or analysis not found", 409: "Correct answer or stale diagnostic"})
+    if analyze:
+        params.append({"name": "body", "in": "body", "required": False,
+                       "schema": {"type": "object", "additionalProperties": False, "example": {}}})
+        errors.update({400: "Malformed JSON", 415: "Expected application/json", 429: "RATE_LIMITED",
+                       502: "AI_SERVICE_ERROR", 504: "AI_SERVICE_TIMEOUT"})
+    if path:
+        params.append({"name": "duration_minutes", "in": "query", **DURATION})
+    if path or response == "GapsEnvelope":
+        errors[409] = "PREREQUISITE_CYCLE"
     if detail:
         params.append({"name": "quiz_id", "in": "path", "required": True, **QUIZ_ID})
     if body:
