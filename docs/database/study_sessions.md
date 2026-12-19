@@ -9,7 +9,13 @@
 
 ## Purpose and invariants
 
-Stores recovery micro-sessions. Validate target_node_ids_json as an ordered array of same-subject node IDs; these are logical references, not physical foreign keys. Expected lesson keys: analogy_explanation, counter_examples, active_recall_drills. Validate requested duration (10, 15, 20) in services. Boolean is_completed maps to Android 0/1.
+Stores [recovery micro-sessions](../project/MICRO_SESSION.md). Validate `target_node_ids_json` as an ordered array of active same-subject concept IDs when creating a session. These logical references protect studied concepts during scan removal. Keep the original order and time allocation after mastery changes. Validate requested duration (10, 15, 20) in services.
+
+- Store `version: 2`, ordered `steps` and `reassessment_quiz_ids` inside `lesson_content_json`. Each step keeps its path fields, `analogy_explanation`, `counter_examples`, private `active_recall_drills`, a parallel `drill_answers` array of nullable choices and a nullable UTC `completed_at` string. Never serialize the JSON directly to clients.
+- Keep version 1 snapshots readable and writable using the single `user_answer` on each step. No backfill is required.
+- Update progress by replacing the JSON under the subject lock. Mark a step complete only after all its drills pass in sequence. Set `is_completed` and `completed_at` together after all steps pass. Completed sessions count in existing analytics.
+- Quiz IDs reference server-issued groups of [diagnostic questions](diagnostic_questions.md) in the same subject. Save questions and links in one transaction. These are logical references. No new columns or foreign keys are needed.
+- Leave unversioned historical JSON unchanged. Preserve existing history responses and reject lesson operations on unsupported versions.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 

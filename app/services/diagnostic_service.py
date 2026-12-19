@@ -76,9 +76,8 @@ def _rollback_on_error(operation):
     return run
 
 
-@_rollback_on_error
-def generate(actor: str, sid: int, values: dict, config: dict) -> dict:
-    payload, ids = _source(_owned(actor, sid), values)
+def draft_quiz(actor: str, payload: dict, ids: dict, config: dict) -> list[dict]:
+    """Generate a validated quiz before obtaining any write locks."""
     limit_diagnostics(actor, "quiz", config["DIAGNOSTIC_QUIZZES_PER_HOUR"])
     result = AiService.generate_quiz(config, payload)
     items = _validated(GeneratedQuiz(), result)["questions"]
@@ -88,13 +87,24 @@ def generate(actor: str, sid: int, values: dict, config: dict) -> dict:
             or {q["question_type"] for q in items} != set(payload["question_types"])
             or len({normalized(q["question_text"]) for q in items}) != len(items)):
         raise AiServiceError("Unexpected quiz scope or question count")
+    return items
 
-    if _source(_owned(actor, sid, lock=True), values) != (payload, ids):
-        raise GraphServiceError("Quiz source changed. Retry generation.", "DIAGNOSTIC_CHANGED")
+
+def save_quiz(items: list[dict], ids: dict) -> dict:
+    """Flush all questions in the caller's transaction after rechecking the source."""
     quiz_id, now = uuid4().hex, utc_now()
     questions = [_new_question(q, ids[q["canonical_key"]], quiz_id, now) for q in items]
     repo.save(questions)
-    response = _quiz_data(quiz_id, [(q, False, None) for q in questions])
+    return _quiz_data(quiz_id, [(q, False, None) for q in questions])
+
+
+@_rollback_on_error
+def generate(actor: str, sid: int, values: dict, config: dict) -> dict:
+    payload, ids = _source(_owned(actor, sid), values)
+    items = draft_quiz(actor, payload, ids, config)
+    if _source(_owned(actor, sid, lock=True), values) != (payload, ids):
+        raise GraphServiceError("Quiz source changed. Retry generation.", "DIAGNOSTIC_CHANGED")
+    response = save_quiz(items, ids)
     db.session.commit()
     return response
 

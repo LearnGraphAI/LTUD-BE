@@ -74,10 +74,10 @@ class SubjectService:
         return SubjectService._owned_subject_row(subject_id, actor_id)
 
     @staticmethod
-    def list_study_sessions(subject_id: int, actor_id: str, page: int, limit: int):
+    def list_study_sessions(subject_id: int, actor_id: str, page: int, limit: int, completed: bool = True):
         SubjectService._owned_subject_row(subject_id, actor_id)
-        sessions, total = SubjectRepository.list_completed_study_sessions(
-            subject_id, (page - 1) * limit, limit
+        sessions, total = SubjectRepository.list_study_sessions(
+            subject_id, (page - 1) * limit, limit, completed
         )
         total_pages = (total + limit - 1) // limit
         return sessions, {"pagination": {

@@ -46,10 +46,11 @@ DIAGNOSTIC_DEFINITIONS = {
     },
     "SubmitDiagnostic": {**obj({"question_id": ID, "user_answer": ANSWER}), "additionalProperties": False,
                          "example": {"question_id": 42, "user_answer": "B"}},
-    "QuizEnvelope": envelope(obj({
+    "DiagnosticQuiz": obj({
         "quiz_id": QUIZ_ID, "created_at": TIME,
         "questions": array(obj({**QUESTION, "attempt": {**ATTEMPT, "x-nullable": True}})),
-    })),
+    }),
+    "QuizEnvelope": envelope(ref("DiagnosticQuiz")),
     "AnswerEnvelope": envelope(obj({
         "attempt": ATTEMPT, "follow_up_question": {**obj(QUESTION), "x-nullable": True},
         "node_id": ID, "mastery_score": SCORE, "mastery_status": TEXT, "coverage_percent": SCORE,

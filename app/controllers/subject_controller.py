@@ -46,10 +46,10 @@ class SubjectController:
         )
 
     @staticmethod
-    def list_study_sessions(subject_id: int, page: int, limit: int):
+    def list_study_sessions(subject_id: int, page: int, limit: int, completed: bool = True):
         try:
             sessions, meta = SubjectService.list_study_sessions(
-                subject_id, get_jwt_identity(), page, limit
+                subject_id, get_jwt_identity(), page, limit, completed
             )
         except SubjectServiceError as exc:
             return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)

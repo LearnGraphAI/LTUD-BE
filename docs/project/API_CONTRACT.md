@@ -145,7 +145,14 @@ Guest creation accepts a client-supplied ID; list results include guests only an
 
 `sort` accepts `updated_at_desc`, `updated_at_asc`, `name_asc`, `name_desc`, `coverage_desc`. Search matches name or code case-insensitively; `%` and `_` are treated literally. `meta.summary` has integer `total_subjects`, `total_documents`, `total_gaps` and numeric `average_coverage_percent`. `name` is 1–255 nonblank characters; `code` is nullable ≤64; `description` nullable ≤2000; `color_hex` matches `#RRGGBB` (default `#4F46E5`); `coverage_percent` is an integer 0–100 (default 0). `user_id`, counts and timestamps are server controlled. Unknown fields return 422.
 
-`GET /subjects/{subject_id}/study-sessions` returns only completed learning sessions owned through the subject, ordered by `completed_at` descending and then `id` descending. Optional `page` starts at 1 and `limit` defaults to 100 with a maximum of 100. The six-field envelope has `data.sessions[]` with `id`, `subject_id`, `duration_minutes`, `created_at`, and `completed_at`. Timestamps use UTC ISO 8601. Empty history returns `sessions: []`. `meta.pagination` contains `page`, `limit`, `total_items`, `total_pages`, `has_next`, and `has_previous`. Missing authentication returns 401, cross-owner access 403, missing subject 404, and invalid pagination 422.
+`GET /subjects/{subject_id}/study-sessions` defaults to `status=COMPLETED` ordered by completion time and ID descending. Use `status=IN_PROGRESS` to resume unfinished sessions ordered by creation time and ID descending. Optional `page` starts at 1 and `limit` defaults to 100 with a maximum of 100. The six-field envelope has `data.sessions[]` with `id`, `subject_id`, `duration_minutes`, `created_at` and nullable `completed_at`. Times use ISO UTC. Empty history returns `sessions: []` with standard `meta.pagination`. Owner JWT required. Invalid pagination or status returns 422.
+
+See [AI Micro-session](MICRO_SESSION.md) for lesson fields, progress rules and reassessment.
+- POST `/subjects/{subject_id}/study-sessions` creates a lesson for the current path.
+- GET `/study-sessions/{session_id}` resumes or reviews a saved lesson.
+- PATCH `/study-sessions/{session_id}/progress` submits `step_index`, `drill_index` (defaults to 0) and `user_answer` (A–D). Pass all drills in sequence.
+- POST `/study-sessions/{session_id}/complete` records completion after all drills pass.
+- POST `/study-sessions/{session_id}/reassess` generates or resumes linked diagnostic quizzes.
 
 ## Document scans and knowledge graph (access JWT, subject owner only)
 

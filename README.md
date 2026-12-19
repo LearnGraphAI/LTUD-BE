@@ -13,6 +13,8 @@ LearnGraph AI hỗ trợ sinh viên hệ thống hóa kiến thức từ slide b
 - Chẩn đoán lỗ hổng kiến thức và hiển thị mức độ thông thạo.
 - Tạo phiên học phục hồi cá nhân hóa, hỗ trợ AI Tutor và ôn tập ngắt quãng.
 
+Xem [API Micro-session](docs/project/MICRO_SESSION.md) để tạo phiên học 10, 15 hoặc 20 phút từ lộ trình cá nhân, lưu tiến độ từng bước và đánh giá lại bằng Diagnostic Quiz. Tính năng dùng bảng `study_sessions` hiện có ở revision `0009_root_cause`.
+
 **Trạng thái:** Health, guest user CRUD và email/password auth đã triển khai. Các tính năng học tập và AI trong danh sách trên là phạm vi phát triển, không phải danh sách API đã hoàn thành. Xem [STATUS.md](STATUS.md) và [API contract](docs/project/API_CONTRACT.md).
 
 ## 2. Công nghệ sử dụng

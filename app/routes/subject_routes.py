@@ -85,7 +85,7 @@ def get_subject(subject_id: int):
 @subject_bp.get("/subjects/<int:subject_id>/study-sessions")
 @jwt_required()
 def list_study_sessions(subject_id: int):
-    """List completed learning sessions for a user-owned subject, newest first.
+    """List completed or unfinished study sessions, newest first.
     ---
     tags: [Subjects]
     security: [{Bearer: []}]
@@ -94,10 +94,11 @@ def list_study_sessions(subject_id: int):
       - {name: subject_id, in: path, type: integer, required: true}
       - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
       - {name: limit, in: query, type: integer, required: false, default: 100, minimum: 1, maximum: 100}
+      - {name: status, in: query, type: string, enum: [COMPLETED, IN_PROGRESS], default: COMPLETED}
     responses:
       200:
-        description: Completed sessions with pagination metadata
-        schema: {$ref: '#/definitions/Envelope'}
+        description: Sessions with pagination metadata
+        schema: {$ref: '#/definitions/StudyHistoryEnvelope'}
       401: {description: Authentication required, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Subject belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Subject not found, schema: {$ref: '#/definitions/Envelope'}}
@@ -108,7 +109,10 @@ def list_study_sessions(subject_id: int):
         limit = _query_int("limit", 100, 1, 100)
     except ValueError as exc:
         return error_response("Invalid query parameters", "VALIDATION_ERROR", 422, {"query": [str(exc)]})
-    return SubjectController.list_study_sessions(subject_id, page, limit)
+    status = request.args.get("status", "COMPLETED")
+    if status not in ("COMPLETED", "IN_PROGRESS") or len(request.args.getlist("status")) > 1:
+        return error_response("Invalid status", "VALIDATION_ERROR", 422, {"status": ["Use COMPLETED or IN_PROGRESS."]})
+    return SubjectController.list_study_sessions(subject_id, page, limit, status == "COMPLETED")
 
 
 @subject_bp.route("/subjects", methods=["POST"])
