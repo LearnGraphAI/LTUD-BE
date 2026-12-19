@@ -15,6 +15,8 @@ LearnGraph AI hỗ trợ sinh viên hệ thống hóa kiến thức từ slide b
 
 Xem [API Micro-session](docs/project/MICRO_SESSION.md) để tạo phiên học 10, 15 hoặc 20 phút từ lộ trình cá nhân, lưu tiến độ từng bước và đánh giá lại bằng Diagnostic Quiz. Tính năng dùng bảng `study_sessions` hiện có ở revision `0009_root_cause`.
 
+Xem [API AI Flashcards](docs/project/AI_FLASHCARDS.md) để tạo bản xem trước từ 7 nguồn, chỉnh sửa và lưu các thẻ đã chọn vào lịch ôn SM-2. Không cần migration mới.
+
 **Trạng thái:** Health, guest user CRUD và email/password auth đã triển khai. Các tính năng học tập và AI trong danh sách trên là phạm vi phát triển, không phải danh sách API đã hoàn thành. Xem [STATUS.md](STATUS.md) và [API contract](docs/project/API_CONTRACT.md).
 
 ## 2. Công nghệ sử dụng

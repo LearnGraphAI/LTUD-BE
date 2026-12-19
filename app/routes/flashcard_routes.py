@@ -1,11 +1,42 @@
+from flasgger import swag_from
 from flask import Blueprint, request
 from flask_jwt_extended import jwt_required
 
+from app.controllers import flashcard_generation_controller as generation
 from app.controllers.flashcard_controller import FlashcardController
+from app.schemas.flashcard_swagger import operation
 from app.utils.response import error_response
 
 
 flashcard_bp = Blueprint("flashcards", __name__)
+
+
+@flashcard_bp.post("/subjects/<int:subject_id>/flashcards/generate")
+@jwt_required()
+@swag_from(operation("preview"))
+def preview(subject_id):
+    return generation.preview(subject_id)
+
+
+@flashcard_bp.post("/flashcards/batch")
+@jwt_required()
+@swag_from(operation("confirm"))
+def confirm():
+    return generation.confirm()
+
+
+@flashcard_bp.patch("/flashcards/<int:flashcard_id>")
+@jwt_required()
+@swag_from(operation("edit"))
+def edit(flashcard_id):
+    return generation.edit(flashcard_id)
+
+
+@flashcard_bp.delete("/flashcards/<int:flashcard_id>")
+@jwt_required()
+@swag_from(operation("remove"))
+def remove(flashcard_id):
+    return generation.remove(flashcard_id)
 
 
 def _query_int(name: str, default: int | None, minimum: int, maximum: int | None = None) -> int | None:

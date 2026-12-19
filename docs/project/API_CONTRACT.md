@@ -271,7 +271,7 @@ Generate with `{"node_ids":[1,2],"question_count":3,"question_types":["MCQ","SOC
 - Hourly per-account limits default to 60 generations and 360 grading requests, configured by `DIAGNOSTIC_QUIZZES_PER_HOUR` and `DIAGNOSTIC_ANSWERS_PER_HOUR`. A 429 RATE_LIMITED includes Retry-After in seconds. AI or storage errors can return 502, 503 or 504. Failed grading or assessment persists no attempt or mastery update.
 
 ## Flashcards and reviews (access JWT; owner only)
-
+See [AI flashcards](AI_FLASHCARDS.md) for POST `/subjects/{subject_id}/flashcards/generate`, POST `/flashcards/batch`, PATCH `/flashcards/{flashcard_id}` and DELETE `/flashcards/{flashcard_id}`.
 | Method and path | Request | Success `data` | Common failures |
 | --- | --- | --- | --- |
 | POST `/flashcards` | JSON `subject_id`, `front`, `back` required; optional `node_id`, `difficulty`, `is_suspended` | 201 `CREATED`: `Flashcard` | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`, 422 |

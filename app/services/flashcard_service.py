@@ -90,11 +90,22 @@ class FlashcardService:
                     {"node_id": ["Concept node does not belong to the selected subject"]},
                 )
 
-        current_time = utc_now()
-        card = Flashcard(
+        card = FlashcardService.new_card(actor_id, subject_id, values, utc_now())
+        try:
+            FlashcardRepository.add(card)
+            FlashcardRepository.commit()
+        except SQLAlchemyError as exc:
+            FlashcardRepository.rollback()
+            raise FlashcardServiceError("Database unavailable", "DATABASE_UNAVAILABLE", 503) from exc
+        return card
+
+    @staticmethod
+    def new_card(actor_id: str, subject_id: int, values: dict, current_time: datetime) -> Flashcard:
+        """Initialize manual and confirmed preview cards with the same SM-2 schedule."""
+        return Flashcard(
             user_id=actor_id,
             subject_id=subject_id,
-            node_id=node_id,
+            node_id=values.get("node_id"),
             front=values["front"],
             back=values["back"],
             difficulty=values.get("difficulty", 2),
@@ -108,13 +119,6 @@ class FlashcardService:
             created_at=current_time,
             updated_at=current_time,
         )
-        try:
-            FlashcardRepository.add(card)
-            FlashcardRepository.commit()
-        except SQLAlchemyError as exc:
-            FlashcardRepository.rollback()
-            raise FlashcardServiceError("Database unavailable", "DATABASE_UNAVAILABLE", 503) from exc
-        return card
 
     @staticmethod
     def list_flashcards(

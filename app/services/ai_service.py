@@ -82,6 +82,11 @@ class AiService:
         return cls._handle_upstream_response(resp)
 
     @classmethod
+    def generate_flashcards(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/generate-flashcards", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
     def generate_micro_session(cls, config: dict, payload: dict) -> dict:
         return cls._post_json(config, "/internal/v1/generate-micro-session", payload,
                               int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))

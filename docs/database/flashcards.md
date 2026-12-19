@@ -11,6 +11,8 @@
 
 Stores user-owned spaced repetition (SM-2) flashcards linked to a subject and optionally to a concept node. Validate `user_id` ownership on every query and ensure `node_id`, when supplied, belongs to `subject_id`. Timestamps are TIMESTAMPTZ UTC instants.
 
+[AI previews](../project/AI_FLASHCARDS.md) stay transient. Confirm selected cards in one transaction under the subject lock, with an active node on each card. Apply the same initial SM-2 state as manual creation. Editing content or suspension preserves the schedule. Duplicate checks are application-level and add no uniqueness constraint.
+
 ## Columns, keys and constraints (authoritative DDL)
 
 ```sql
