@@ -63,6 +63,8 @@ def test_upgrade_from_each_branch_matches_fresh_snapshot(parent):
                 assert {row[0] for row in expected["columns"]} == set(db.metadata.tables) | {"alembic_version"}
 
                 # Reconstruct the earlier schema only inside this empty test namespace.
+                with Operations.context(MigrationContext.configure(conn)):
+                    SCRIPTS.get_revision("0008_diagnostics").module.downgrade()
                 if parent == "0004_flashcards_table":
                     with Operations.context(MigrationContext.configure(conn)):
                         for rev in SCRIPTS.iterate_revisions("0006_scan_previews", "0002_timestamptz"):

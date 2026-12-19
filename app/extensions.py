@@ -6,6 +6,7 @@ from flasgger import Swagger
 from redis import Redis
 
 from app.schemas.graph_swagger import GRAPH_DEFINITIONS
+from app.schemas.diagnostic_swagger import DIAGNOSTIC_DEFINITIONS
 
 
 class RedisExtension:
@@ -58,6 +59,7 @@ swagger = Swagger(template={
     "securityDefinitions": {"Bearer": {"type": "apiKey", "name": "Authorization", "in": "header", "description": "Bearer <JWT>"}},
     "definitions": {
         **GRAPH_DEFINITIONS,
+        **DIAGNOSTIC_DEFINITIONS,
         "UtcTimestamp": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with millisecond precision and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
         "Subject": {"type": "object", "required": ["id", "user_id", "name", "code", "description", "color_hex", "coverage_percent", "document_count", "gap_count", "created_at", "updated_at"], "properties": {
             "id": {"type": "integer"}, "user_id": {"type": "string"}, "name": {"type": "string"},

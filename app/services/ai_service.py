@@ -69,6 +69,7 @@ class AiService:
                 headers=headers,
                 json=payload,
                 timeout=timeout_seconds,
+                allow_redirects=False,
             )
         except requests.Timeout as exc:
             raise AiServiceError("AI service timed out", "AI_SERVICE_TIMEOUT", 504) from exc
@@ -79,6 +80,21 @@ class AiService:
             raise AiServiceError("Failed to communicate with AI service", "AI_SERVICE_ERROR", 502) from exc
 
         return cls._handle_upstream_response(resp)
+
+    @classmethod
+    def generate_quiz(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/generate-diagnostic-quiz", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
+    def evaluate_answer(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/evaluate-answer", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
+    def assess_mastery(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/assess-mastery", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
 
     @classmethod
     def extract_graph(cls, config, payload):

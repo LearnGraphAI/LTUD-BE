@@ -129,13 +129,17 @@ def _sync_edges(
     return list(kept.values()), created
 
 
+def update_coverage(subject: Subject, mastered: int, total: int) -> None:
+    subject.coverage_percent = round(100 * mastered / total) if total else 0
+    subject.updated_at = utc_now()
+
+
 def _refresh_graph(
     subject: Subject, nodes: list[ConceptNode], edges: list[ConceptEdge],
     existing_keys: set[str], config: dict, warnings: list[str], recompute: bool = True,
 ) -> None:
     mastered = sum(n.mastery_status == "MASTERED" for n in nodes)
-    subject.coverage_percent = round(100 * mastered / len(nodes)) if nodes else 0
-    subject.updated_at = utc_now()
+    update_coverage(subject, mastered, len(nodes))
     if not nodes or not recompute:
         return
 

@@ -11,3 +11,5 @@
 | expires_at | TIMESTAMPTZ | no | UTC instant |
 
 Index: `idx_auth_rate_expiry`. No foreign keys or inbound references. PostgreSQL advisory transaction locks serialize updates to a bucket across workers.
+
+Diagnostic generation and grading use separate hourly buckets keyed by action and authenticated account. Count each admitted request before AI processing. An already stored answer replay consumes no quota.

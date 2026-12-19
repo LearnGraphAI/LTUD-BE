@@ -232,6 +232,26 @@ Example response from `GET /subjects/3/summary`
 
 Standalone layout request accepts 1–1000 `nodes` with `canonical_key` and optional nullable `pos_x`, `pos_y`, `pos_z` in [0, 1], plus up to 5000 `edges` in the same shape as above. It returns the AI layout's nodes (positions and computed presentation fields), edges and warnings. It does not check subject ownership because no subject ID is supplied; it requires a valid access JWT and does not persist coordinates. Commit already performs layout by default, so clients normally do not need this route.
 
+## Diagnostic quizzes (access JWT, subject owner only)
+
+| Operation | Input | Success |
+| --- | --- | --- |
+| POST `/subjects/{subject_id}/diagnostic-quizzes` | Exactly one of `node_ids` or `scan_id`, optional `question_count` and `question_types` | 201 CREATED, quiz |
+| GET `/subjects/{subject_id}/diagnostic-quizzes` | `page` (1–2147483647, default 1), `limit` (1–100, default 20) | 200, summaries ordered by creation time then quiz ID descending, standard `meta.pagination` |
+| GET `/subjects/{subject_id}/diagnostic-quizzes/{quiz_id}` | Server-issued 32 lowercase hex characters | 200, quiz with attempts and pending questions |
+| POST `/subjects/{subject_id}/diagnostic-quizzes/{quiz_id}/answers` | `{"question_id":42,"user_answer":"B"}` | 201 CREATED for a new answer, 200 SUCCESS for a replay |
+
+Generate with `{"node_ids":[1,2],"question_count":3,"question_types":["MCQ","SOCRATIC_OPEN"]}` or `{"scan_id":7}`. IDs are positive integers. Select 1–50 distinct active nodes directly or through a COMPLETED scan's concept links. Use the current merged notes for those nodes. The AI input allows 4,000 summary and 1,000 formula characters per concept, 60,000 total. Request 3–5 questions (default 5) and one or both distinct types (default both). Each successful generation creates a new quiz.
+
+- A summary contains `quiz_id`, `created_at`, `question_count` and `answered_count`, including follow-ups. A quiz contains `quiz_id`, `created_at` and ordered `questions[]`. Legacy questions without quiz IDs stay outside this list.
+- Each question contains `question_id`, `node_id`, nullable `parent_question_id`, `question_text`, `question_type`, `difficulty` (1–3), `options_json` (four strings in A–D order or null), `is_archived` and nullable `attempt`. Keep answer keys and reference explanations on the server.
+- Submit one nonblank answer up to 4,000 characters. MCQ requires A–D, case-insensitive. Send only the question ID and answer. The server resolves the stored key and evaluates through LTUD-AI. Open grading sends learner text to the model. Avoid personal details.
+- The result contains `attempt`, nullable `follow_up_question` (same question shape without attempt), `node_id`, current `mastery_score`, `mastery_status` and `coverage_percent`. A partial or incorrect open answer creates a new open question within the quiz. Use its ID for the next submission.
+- Attempts include `attempt_id`, `question_id`, `user_answer`, `score` (0–100), `is_correct` (true at 100), `ai_feedback` and `timestamp`. Times use UTC with milliseconds and Z. Replaying the same normalized answer returns the saved attempt and current progress.
+- Mastery uses the latest 1,000 scored questions for that node across quizzes, including follow-ups. Round the arithmetic mean half up. Defaults are GAP below 50, FRAGILE from 50, MASTERED from 80, configured by `DIAGNOSTIC_FRAGILE_MIN` and `DIAGNOSTIC_MASTERED_MIN`. Untested nodes retain existing state. Coverage is the rounded percentage of active nodes marked MASTERED, as for graph commits.
+- Errors include 400 malformed JSON, 401 invalid JWT, 403 forbidden, 404 unknown subject, scan, node, quiz or question, 415 wrong media type, 422 invalid input or NO_CONCEPTS. A 409 indicates SCAN_NOT_COMPLETED, NODE_ARCHIVED, ALREADY_ANSWERED (different answer) or DIAGNOSTIC_CHANGED (refresh and retry).
+- Hourly per-account limits default to 60 generations and 360 grading requests, configured by `DIAGNOSTIC_QUIZZES_PER_HOUR` and `DIAGNOSTIC_ANSWERS_PER_HOUR`. A 429 RATE_LIMITED includes Retry-After in seconds. AI or storage errors can return 502, 503 or 504. Failed grading or assessment persists no attempt or mastery update.
+
 ## Flashcards and reviews (access JWT; owner only)
 
 | Method and path | Request | Success `data` | Common failures |

@@ -147,10 +147,14 @@ class DiagnosticQuestion(db.Model):
         db.CheckConstraint("question_type IN ('MCQ', 'SOCRATIC_OPEN')", name="diagnostic_questions_type_check"),
         db.CheckConstraint("difficulty BETWEEN 1 AND 3", name="diagnostic_questions_difficulty_check"),
         db.Index("idx_questions_node", "node_id"),
+        db.Index("idx_questions_quiz", "quiz_id"),
     )
 
     id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
     node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
+    quiz_id = db.Column(db.Text)
+    created_at = db.Column(TIMESTAMP)
+    parent_question_id = db.Column(BIGINT_ID, db.ForeignKey("diagnostic_questions.id", ondelete="SET NULL"), unique=True)
     question_text = db.Column(db.Text, nullable=False)
     question_type = db.Column(db.Text, nullable=False, default="MCQ", server_default="MCQ")
     options_json = db.Column(JSON_VARIANT, nullable=True)
@@ -163,12 +167,16 @@ class QuizAttempt(db.Model):
     __tablename__ = "quiz_attempts"
     __table_args__ = (
         db.Index("idx_attempts_node_time", "node_id", db.desc("timestamp")),
+        db.CheckConstraint("score BETWEEN 0 AND 100 AND is_correct = (score = 100)", name="ck_attempt_score"),
+        db.Index("uq_scored_question", "question_id", unique=True,
+                 postgresql_where=db.text("score IS NOT NULL"), sqlite_where=db.text("score IS NOT NULL")),
     )
 
     id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
     node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
     question_id = db.Column(BIGINT_ID, db.ForeignKey("diagnostic_questions.id", ondelete="CASCADE"), nullable=False)
     user_answer = db.Column(db.Text, nullable=False)
+    score = db.Column(db.Integer)
     is_correct = db.Column(db.Boolean, nullable=False)
     ai_feedback = db.Column(db.Text, nullable=True)
     root_cause_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="SET NULL"), nullable=True)

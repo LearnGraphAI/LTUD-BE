@@ -72,6 +72,11 @@ def _rate(key, limit, window_seconds):
     db.session.commit()
 
 
+def limit_diagnostics(actor_id: str, action: str, hourly_limit: int) -> None:
+    """Consume a separate quota before AI work, with no pending application writes."""
+    _rate(f"diagnostic:{action}:{actor_id}", hourly_limit, 3600)
+
+
 def _limit(kind, email, purpose, ip, email_max, ip_max, window=3600):
     _rate(f"{kind}:email:{purpose}:{email}", email_max, window)
     _rate(f"{kind}:ip:{purpose}:{ip}", ip_max, window)

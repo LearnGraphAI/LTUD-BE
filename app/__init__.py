@@ -38,6 +38,7 @@ def create_app(config_override=None, log_startup=True):
     from app.routes.ai_routes import ai_bp
     from app.routes.subject_routes import subject_bp
     from app.routes.graph_routes import graph_bp
+    from app.routes.diagnostic_routes import diagnostic_bp
     from app.routes.flashcard_routes import flashcard_bp
     from app.routes.analytics_routes import analytics_bp
     from app.models.auth import AuthSession
@@ -99,6 +100,7 @@ def create_app(config_override=None, log_startup=True):
     app.register_blueprint(ai_bp, url_prefix="/api/v1")
     app.register_blueprint(subject_bp, url_prefix="/api/v1")
     app.register_blueprint(graph_bp, url_prefix="/api/v1")
+    app.register_blueprint(diagnostic_bp, url_prefix="/api/v1")
     app.register_blueprint(flashcard_bp, url_prefix="/api/v1")
     app.register_blueprint(analytics_bp, url_prefix="/api/v1")
 

@@ -5,11 +5,13 @@
 - Physical table: `public.quiz_attempts`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`QuizAttempt`).
-- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
+- Migration revisions: `0002_timestamptz` and `0008_diagnostics` (numeric score).
 
 ## Purpose and invariants
 
 Stores answers and root-cause feedback. Validate question belongs to node and root cause belongs to the same subject. Boolean is_correct maps to Android 0/1.
+
+Keep legacy scores null because a historical false flag cannot distinguish partial credit from zero. Enforce one numeric grade per question. Save the attempt, any follow-up question, concept mastery and active subject coverage together. A downgrade removes numeric grades and quiz metadata.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -20,6 +22,8 @@ CREATE TABLE quiz_attempts (
     question_id BIGINT NOT NULL,
     user_answer TEXT NOT NULL,
     is_correct BOOLEAN NOT NULL,
+    score INTEGER,
+    CONSTRAINT ck_attempt_score CHECK (score BETWEEN 0 AND 100 AND is_correct = (score = 100)),
     ai_feedback TEXT,
     root_cause_node_id BIGINT,
     timestamp TIMESTAMPTZ NOT NULL,
@@ -45,6 +49,7 @@ None.
 
 ```sql
 CREATE INDEX idx_attempts_node_time ON quiz_attempts(node_id, timestamp DESC);
+CREATE UNIQUE INDEX uq_scored_question ON quiz_attempts(question_id) WHERE score IS NOT NULL;
 ```
 
 ## Agent instructions
