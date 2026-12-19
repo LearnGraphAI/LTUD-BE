@@ -26,7 +26,7 @@ def list_user_previews():
 @graph_bp.get("/subjects/<int:subject_id>/scans/previews")
 @jwt_required()
 def list_previews(subject_id):
-    """List active preview metadata without running extraction.
+    """List unexpired previews ordered by expiry descending, then ID descending.
     ---
     tags: [Graph]
     security: [{Bearer: []}]
@@ -34,9 +34,10 @@ def list_previews(subject_id):
       - {name: subject_id, in: path, type: integer, required: true}
     responses:
       200: {description: Active previews, schema: {$ref: '#/definitions/PreviewListEnvelope'}}
-      401: {description: Missing or invalid JWT}
-      403: {description: Forbidden}
-      404: {description: Subject not found}
+      401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
+      403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
+      404: {description: SUBJECT_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.previews(subject_id, get_jwt_identity())
 
@@ -53,12 +54,13 @@ def get_preview(subject_id, scan_id):
       - {name: scan_id, in: path, type: integer, required: true}
     responses:
       200: {description: Saved preview, schema: {$ref: '#/definitions/ExtractionEnvelope'}}
-      401: {description: Missing or invalid JWT}
-      403: {description: Forbidden}
-      404: {description: Subject or scan not found}
+      401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
+      403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
+      404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: SCAN_FAILED or SCAN_NOT_IN_PREVIEW, schema: {$ref: '#/definitions/Envelope'}}
-      410: {description: SCAN_EXPIRED}
-      502: {description: Storage error}
+      410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
+      502: {description: STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE or SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.previews(subject_id, get_jwt_identity(), scan_id)
 
@@ -79,9 +81,9 @@ def get_document_summary(subject_id, scan_id):
       403: {description: FORBIDDEN, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: SCAN_NOT_COMPLETED or SUMMARY_SOURCE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
-      422: {description: Missing or invalid source content, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: SUMMARY_SOURCE_EMPTY or VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: Database or AI unavailable, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE or SERVICE_UNAVAILABLE or AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       504: {description: AI_SERVICE_TIMEOUT, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.summary(subject_id, get_jwt_identity(), scan_id)
@@ -102,9 +104,9 @@ def get_subject_summary(subject_id):
       403: {description: FORBIDDEN, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: SCAN_NOT_COMPLETED or SUMMARY_SOURCE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
-      422: {description: Missing or invalid source content, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: NO_COMPLETED_DOCUMENTS or SUMMARY_SOURCE_EMPTY or VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: Database or AI unavailable, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE or SERVICE_UNAVAILABLE or AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       504: {description: AI_SERVICE_TIMEOUT, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.summary(subject_id, get_jwt_identity())
@@ -124,6 +126,7 @@ def get_subject_graph(subject_id):
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.get_subject_graph(subject_id, get_jwt_identity())
 
@@ -147,14 +150,15 @@ def presign_scan_upload(subject_id):
         required: true
         schema:
           type: object
+          additionalProperties: false
           required: [document_title, mime_type, file_size_bytes]
           properties:
-            document_title: {type: string}
-            filename: {type: string, x-nullable: true}
-            mime_type: {type: string}
-            file_size_bytes: {type: integer}
+            document_title: {type: string, minLength: 1, maxLength: 255, example: Integrals}
+            filename: {type: string, minLength: 1, maxLength: 255, x-nullable: true}
+            mime_type: {type: string, enum: [image/jpeg, image/jpg, image/png, image/webp, application/pdf]}
+            file_size_bytes: {type: integer, minimum: 1, example: 1024}
     responses:
-      201: {description: Presigned upload URL generated, schema: {$ref: '#/definitions/Envelope'}}
+      201: {description: Presigned upload URL generated, schema: {$ref: '#/definitions/PresignScanEnvelope'}}
       400: {description: Invalid JSON body, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
@@ -162,7 +166,8 @@ def presign_scan_upload(subject_id):
       409: {description: PREVIEW_LIMIT_REACHED, schema: {$ref: '#/definitions/Envelope'}}
       413: {description: IMAGE_TOO_LARGE or FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
+      502: {description: STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: SERVICE_UNAVAILABLE or DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -181,11 +186,12 @@ def get_scan_detail(subject_id, scan_id):
       - {name: subject_id, in: path, type: integer, required: true}
       - {name: scan_id, in: path, type: integer, required: true}
     responses:
-      410: {description: SCAN_EXPIRED}
+      410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
       200: {description: Scan detail with original concept notes, schema: {$ref: '#/definitions/ScanDetailEnvelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     return GraphController.get_scan_detail(subject_id, scan_id, get_jwt_identity())
 
@@ -205,7 +211,7 @@ def delete_scan(subject_id, scan_id):
       - {name: subject_id, in: path, type: integer, required: true}
       - {name: scan_id, in: path, type: integer, required: true}
     responses:
-      200: {description: Scan deleted, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Scan deleted, schema: {$ref: '#/definitions/ScanDeletedEnvelope'}}
       503: {description: DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
@@ -231,12 +237,14 @@ def commit_subject_graph(subject_id):
         schema:
           type: object
           required: [scan_id]
+          additionalProperties: false
+          example: {scan_id: 7}
           properties:
-            scan_id: {type: integer}
+            scan_id: {type: integer, minimum: 1}
     responses:
       409: {description: SCAN_FAILED or SCAN_NOT_IN_PREVIEW, schema: {$ref: '#/definitions/Envelope'}}
-      410: {description: SCAN_EXPIRED}
-      200: {description: Merged graph with document_ids and fallback warnings, schema: {$ref: '#/definitions/GraphEnvelope'}}
+      410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Merged graph with document_ids and fallback warnings, schema: {$ref: '#/definitions/GraphCommitEnvelope'}}
       400: {description: Invalid JSON body, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}

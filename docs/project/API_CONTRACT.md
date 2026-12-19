@@ -11,6 +11,10 @@ All absolute timestamps in public responses are ISO 8601 UTC strings with exactl
 | `/users`, `/users/{id}`, `/users/me`, `/auth/register/verify`, `/auth/login`, `/auth/me` | `created_at` in each user object |
 | `/subjects`, `/subjects/{id}` | `created_at`, `updated_at` |
 | `/flashcards`, `/reviews/due`, `/reviews/{id}/submit` | `last_reviewed_at`, `next_review_at`, `created_at`, `updated_at` in flashcard objects; review summary `next_review_at` |
+| `/subjects/{subject_id}/study-sessions` | `created_at` and `completed_at` in each session |
+| Extract and resume preview | `expires_at` |
+| Preview lists, scan detail and graph reads/commits | `created_at`, nullable `expires_at` and `confirmed_at` on scans where present. Concept notes include `created_at`. Nodes also have nullable `last_reviewed_at` and `next_review_at`. |
+| `/subjects/{subject_id}/summary` | `summary_updated_at` |
 | `/search` | `created_at` in each document result |
 
 There are no public timestamp request parameters in the current implementation. `expires_in`, `refresh_expires_in`, `resend_after`, `Retry-After`, `interval_days` and durations remain integers in their documented units. JWT `iat`, `exp` and `nbf` remain epoch seconds.
@@ -141,29 +145,37 @@ Guest creation accepts a client-supplied ID; list results include guests only an
 
 `sort` accepts `updated_at_desc`, `updated_at_asc`, `name_asc`, `name_desc`, `coverage_desc`. Search matches name or code case-insensitively; `%` and `_` are treated literally. `meta.summary` has integer `total_subjects`, `total_documents`, `total_gaps` and numeric `average_coverage_percent`. `name` is 1–255 nonblank characters; `code` is nullable ≤64; `description` nullable ≤2000; `color_hex` matches `#RRGGBB` (default `#4F46E5`); `coverage_percent` is an integer 0–100 (default 0). `user_id`, counts and timestamps are server controlled. Unknown fields return 422.
 
-## Document scans and knowledge graph (access JWT; subject owner only)
-
 `GET /subjects/{subject_id}/study-sessions` returns only completed learning sessions owned through the subject, ordered by `completed_at` descending and then `id` descending. Optional `page` starts at 1 and `limit` defaults to 100 with a maximum of 100. The six-field envelope has `data.sessions[]` with `id`, `subject_id`, `duration_minutes`, `created_at`, and `completed_at`. Timestamps use UTC ISO 8601. Empty history returns `sessions: []`. `meta.pagination` contains `page`, `limit`, `total_items`, `total_pages`, `has_next`, and `has_previous`. Missing authentication returns 401, cross-owner access 403, missing subject 404, and invalid pagination 422.
 
-All paths below use the `/api/v1` base path and the shared six-field envelope. Create a subject with `POST /subjects` first. These routes are synchronous; extraction returns a preview and does not save nodes or Markdown until graph commit.
+## Document scans and knowledge graph (access JWT, subject owner only)
+
+Create a subject first. Extraction synchronously saves a draft with Markdown, nodes, edges and any document summary. Only commit merges it into the subject graph.
+
+Nested validation errors use dotted field names such as `existing_nodes.0.title` and arrays of messages. Use `Authorization: Bearer <access_token>`. Invalid credentials return 401. Cross-owner access returns 403 `FORBIDDEN`. Missing resources return 404 `SUBJECT_NOT_FOUND` or `SCAN_NOT_FOUND`. All operations can return 503 `DATABASE_UNAVAILABLE`. AI failures include 502 `AI_SERVICE_ERROR`, 503 `SERVICE_UNAVAILABLE` or `AI_SERVICE_ERROR` and 504 `AI_SERVICE_TIMEOUT`.
 
 | Method and path | Purpose and request | Success `data` | Common failures |
 | --- | --- | --- | --- |
-| POST `/subjects/{subject_id}/scans/presign-upload` | Create a `PENDING` scan; JSON `document_title`, `mime_type`, `file_size_bytes` required, nullable `filename` optional | 201 `CREATED`: `scan_id`, `storage_key`, `upload_url`, `upload_method: "PUT"`, `upload_headers: {"Content-Type": mime_type}`, `expires_in` (seconds) | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`, 409 `PREVIEW_LIMIT_REACHED`, 413 `IMAGE_TOO_LARGE`/`FILE_TOO_LARGE`, 422 `VALIDATION_ERROR`, 503 `SERVICE_UNAVAILABLE` |
-| POST `/ai/documents/extract-graph` | Extract graph from an uploaded image or PDF scan; JSON `subject_id`, `scan_id` required, optional `existing_nodes` | 200 `SUCCESS`: `ExtractedGraph` plus `scan_id`, temporary `file_url` | 400 `FILE_NOT_UPLOADED`/`EMPTY_FILE`, 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND`, 409 `SCAN_FAILED`/`PREVIEW_LIMIT_REACHED`/`SCAN_STATE_CHANGED`, 410 `SCAN_EXPIRED`, 413, 422, 502 `AI_SERVICE_ERROR`/`STORAGE_ERROR`, 503, 504 `AI_SERVICE_TIMEOUT` |
+| POST `/subjects/{subject_id}/scans/presign-upload` | Create a `PENDING` scan; JSON `document_title`, `mime_type`, `file_size_bytes` required, nullable `filename` optional | 201 `CREATED`: `scan_id`, `storage_key`, `upload_url`, `upload_method: "PUT"`, `upload_headers: {"Content-Type": mime_type}`, `expires_in` (seconds) | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`, 409 `PREVIEW_LIMIT_REACHED`, 413 `IMAGE_TOO_LARGE`/`FILE_TOO_LARGE`, 422 `VALIDATION_ERROR`, 502 `STORAGE_ERROR`, 503 `SERVICE_UNAVAILABLE` |
+| POST `/ai/documents/extract-graph` | Extract graph from an uploaded image or PDF scan; JSON `subject_id`, `scan_id` required, optional `existing_nodes` | 200 `SUCCESS`: `ExtractedGraph` plus `scan_id`, temporary `file_url` | 400 `INVALID_REQUEST`/`BAD_REQUEST`/`FILE_NOT_UPLOADED`/`EMPTY_FILE`, 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND`, 409 `SCAN_FAILED`/`PREVIEW_LIMIT_REACHED`/`SCAN_STATE_CHANGED`, 410 `SCAN_EXPIRED`, 413, 422 `VALIDATION_ERROR`/`NO_CONCEPTS`/`UNREADABLE_DOCUMENT`, 502 `AI_SERVICE_ERROR`/`STORAGE_ERROR`, 503, 504 `AI_SERVICE_TIMEOUT` |
 | POST `/ai/documents/extract-graph-pdf` | Same request and response as extraction, but requires a PDF scan | 200 `SUCCESS`: `ExtractedPdfGraph` plus `scan_id`, temporary `file_url` | Same extraction failures; non-PDF scan returns 422 `VALIDATION_ERROR` |
 | GET `/scans/previews` | List active previews across the current user's subjects | 200 `SUCCESS`: `previews`, `total` | 401 |
 | GET `/subjects/{subject_id}/scans/previews` | List active previews in one subject | 200 `SUCCESS`: `previews` | 401, 403, 404 |
-| GET `/subjects/{subject_id}/scans/{scan_id}/preview` | Resume a saved preview | 200 `SUCCESS`: saved extraction with a new signed URL | 401, 403, 404, 409 `SCAN_FAILED`/`SCAN_NOT_IN_PREVIEW`, 410 `SCAN_EXPIRED` |
-| POST `/subjects/{subject_id}/graph/commit` | Confirm a saved preview with JSON `{"scan_id":7}` | | 200 `SUCCESS`: `subject`, `scan`, `nodes`, `edges`, `stats`, `warnings` | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND`, 409 `SCAN_FAILED`/`SCAN_NOT_IN_PREVIEW`, 410 `SCAN_EXPIRED`, 422 `VALIDATION_ERROR`, 503 `DATABASE_UNAVAILABLE` |
+| GET `/subjects/{subject_id}/scans/{scan_id}/preview` | Resume a saved preview | 200 `SUCCESS`: saved extraction with a new signed URL | 401, 403, 404, 409 `SCAN_FAILED`/`SCAN_NOT_IN_PREVIEW`, 410 `SCAN_EXPIRED`, 502 `STORAGE_ERROR`, 503 `SERVICE_UNAVAILABLE` |
+| GET `/subjects/{subject_id}/scans/{scan_id}/summary` | Read or generate a completed scan's summary | 200 `SUCCESS` with `scan_id`, `document_summary`, `cached` | 401, 403, 404, 409 `SCAN_NOT_COMPLETED`/`SUMMARY_SOURCE_CHANGED`, 422 `SUMMARY_SOURCE_EMPTY`/`VALIDATION_ERROR`, 502, 503, 504 |
+| GET `/subjects/{subject_id}/summary` | Read or rebuild the subject summary | 200 `SUCCESS` with `subject_id`, `subject_summary`, `summary_updated_at`, `cached` | 401, 403, 404, 409 `SUMMARY_SOURCE_CHANGED`, 422 `NO_COMPLETED_DOCUMENTS`/`SUMMARY_SOURCE_EMPTY`/`VALIDATION_ERROR`, 502, 503, 504 |
+| POST `/subjects/{subject_id}/graph/commit` | Confirm a saved preview with JSON `{"scan_id":7}` | 200 `SUCCESS`: `subject`, `scan`, `nodes`, `edges`, `stats`, `warnings` | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND`, 409 `SCAN_FAILED`/`SCAN_NOT_IN_PREVIEW`, 410 `SCAN_EXPIRED`, 422 `VALIDATION_ERROR`, 503 `DATABASE_UNAVAILABLE` |
 | GET `/subjects/{subject_id}/graph` | Load the saved graph and scan list | 200 `SUCCESS`: `subject`, `nodes`, `edges`, `scans` | 401, 403, 404 `SUBJECT_NOT_FOUND` |
-| GET `/subjects/{subject_id}/scans/{scan_id}` | Load scan details, including `extracted_markdown` | 200 `SUCCESS`: `Scan` with temporary `file_url` | 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND` |
-| DELETE `/subjects/{subject_id}/scans/{scan_id}` | Delete scan record and its R2 object | 200 `SUCCESS`: null | 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND` |
+| GET `/subjects/{subject_id}/scans/{scan_id}` | Load scan details, including `extracted_markdown` | 200 `SUCCESS`: `Scan` with `concepts` and nullable `file_url` | 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND`, 410 `SCAN_EXPIRED` |
+| DELETE `/subjects/{subject_id}/scans/{scan_id}` | Delete the scan and queue R2 object deletion | 200 `SUCCESS`: null | 401, 403, 404 `SUBJECT_NOT_FOUND`/`SCAN_NOT_FOUND` |
 | POST `/ai/graph/layout` | Ask AI to recompute graph positions without saving them | 200 `SUCCESS`: `nodes`, `edges`, `warnings` | 400 `INVALID_REQUEST`, 401, 422, 502, 503, 504 |
 
 Upload flow: after presign, send raw file bytes directly to `upload_url` with HTTP `PUT` and exactly the returned `Content-Type` header; this R2 request does not use the Flask bearer JWT. The presign response does not upload the file. The upload URL expires after `expires_in` seconds (default 300). Allowed MIME values are `image/jpeg`, `image/jpg` (normalized to `image/jpeg`), `image/png`, `image/webp`, and `application/pdf`; default maximum sizes are 5 MiB for images and 20 MiB for PDFs. `document_title` is 1–255 characters; optional `filename` is nullable and at most 255 characters; `file_size_bytes` is positive. Call extraction only after PUT succeeds; the backend checks the R2 object and actual size. Extraction routes automatically use the PDF AI pipeline for PDF scans; `/extract-graph-pdf` explicitly rejects non-PDF scans. The AI service URL/key are server configuration and must not be sent by Android.
 
-Extraction request example: `{"subject_id":1,"scan_id":7}`. `existing_nodes` may contain up to 500 objects with nonblank `canonical_key` (max 128) and `title` (max 255). The backend adds stored nodes of the subject to that list, deduplicated by `canonical_key`, and forwards at most 500. `ExtractedGraph` contains `extracted_markdown`, `ocr_engine_used`, `used_vision_fallback`, `nodes`, `edges`, `warnings`. `ExtractedPdfGraph` instead contains `total_pages`, `pages_processed`, `vision_fallback_pages`, `ocr_engines_used`, `extracted_markdown`, `nodes`, `edges`, `warnings`. Both also receive `scan_id` and `file_url` from the backend. After checking the R2 object, the server reserves one of five slots per user across subjects and sets `PROCESSING`. Success saves a `PREVIEW` for 24 hours. Repeating extraction returns the saved preview with a fresh signed URL and the original deadline. Confirmation, cancellation, expiry or failure frees the slot.
+Extraction request example: `{"subject_id":1,"scan_id":7}`. `existing_nodes` may contain up to 500 objects with nonblank `canonical_key` (max 128) and `title` (max 255). The backend adds stored nodes of the subject to that list, deduplicated by `canonical_key`, and forwards at most 500. `ExtractedGraph` contains `extracted_markdown`, `ocr_engine_used`, `used_vision_fallback`, `nodes`, `edges`, `warnings`. `ExtractedPdfGraph` instead contains `total_pages`, `pages_processed`, `vision_fallback_pages`, `ocr_engines_used`, `extracted_markdown`, `nodes`, `edges`, `warnings`. Both responses and the resume endpoint include `scan_id`, `subject_id`, `document_title`, `status` (`PREVIEW`), `expires_at`, nullable `file_url` and nullable `document_summary`. OCR diagnostics depend on the source. The signed URL cannot outlive the preview.
+
+Both preview lists contain unexpired `PREVIEW` rows ordered by `expires_at` descending, then `id` descending. The global list returns `id`, `subject_id`, `subject_name`, `title`, `mime_type`, `status`, `created_at` and `expires_at` per row. Its `total` counts visible rows only. The per-subject list returns `Scan` metadata with `file_url: null`. Empty lists use `previews: []`. Neither list is paginated.
+
+After checking the R2 object, the server reserves one of five slots per user across subjects and sets `PROCESSING`. Success saves a `PREVIEW` for 24 hours. Repeating extraction returns the saved preview with a fresh signed URL and the original deadline. Confirmation, cancellation, expiry or failure frees the slot.
 
 If extraction fails after processing starts, the scan becomes `FAILED`. Both extraction routes and graph commit reject this ID with HTTP 409 `SCAN_FAILED`. Request a new presigned upload and PUT the file again. Failed scans can be deleted manually. Daily cleanup runs at 00:00 UTC+7 for expired drafts.
 
@@ -171,7 +183,52 @@ Each extracted node has `canonical_key`, `title`, `summary`, nullable `formula_l
 
 Existing nodes match by normalized `canonical_key`; commit updates their title/summary/formula and preserves mastery, while new nodes start `UNEXPLORED` with score 0. Existing edge weights take the maximum; self-loops, orphan edges and prerequisite cycles are skipped with `warnings`. If the AI layout service is configured and `recompute_layout=true`, commit attempts warm-start layout; its failure produces a warning and retains existing positions. Commit marks the scan `COMPLETED`. `stats` reports `nodes_created`, `nodes_updated`, `edges_created`, `total_nodes`, `total_edges`.
 
-Saved `Scan` has `id`, `subject_id`, `title`, `storage_key`, nullable `file_url`, `mime_type`, nullable `file_size_bytes`, nullable `original_filename`, `status` (`PENDING`, `PROCESSING`, `PREVIEW`, `COMPLETED`, `FAILED`), `created_at`; detail and commit responses additionally include nullable `extracted_markdown`. Saved graph nodes add database IDs, subject/document IDs, mastery fields, computed presentation fields and review/creation timestamps. Saved edges add IDs and source/target node IDs. `GET /subjects/{id}/graph` returns an empty `nodes`/`edges` array when the subject has no graph; its scan list includes only completed documents and omits Markdown. Deleting a draft leaves the graph intact. Deleting a completed document removes its contributions, preserves shared concepts and archives unsupported concepts with learning history. R2 deletion is queued in the same database transaction and retried on failure.
+Saved `Scan` has `id`, `subject_id`, `title`, `storage_key`, nullable `file_url`, `mime_type`, nullable `file_size_bytes`, nullable `original_filename`, `status` (`PENDING`, `PROCESSING`, `PREVIEW`, `COMPLETED`, `FAILED`), `created_at`, nullable `expires_at` and nullable `confirmed_at`. Commit clears `expires_at` and sets `confirmed_at`. Older completed scans may have no confirmation time. Detail and commit include nullable `extracted_markdown` and `document_summary`. Detail adds `concepts[]` with `node_id`, `source_summary`, nullable `source_formula_latex` and `created_at`. Each saved node identifies its primary source via nullable `document_id` and all linked scans via `document_ids[]`. Saved graph nodes add database IDs, subject/document IDs, mastery fields, computed presentation fields and review/creation timestamps. Saved edges add IDs and source/target node IDs. `GET /subjects/{id}/graph` returns an empty `nodes`/`edges` array when the subject has no graph; its scan list includes only completed documents and omits Markdown. Deleting a draft leaves the graph intact. Deleting a completed document removes its contributions, preserves shared concepts and archives unsupported concepts with learning history. R2 deletion is queued in the same database transaction and retried on failure.
+
+### Summary contracts
+
+Use the saved `document_summary` in the preview until commit. The document summary endpoint requires a `COMPLETED` scan. Missing summaries are generated from saved Markdown or the original concept notes. An unreadable source returns `SUMMARY_SOURCE_EMPTY`.
+
+The subject summary uses 1–500 completed scans in ascending ID order. It backfills missing document summaries before synthesis. Committing or deleting a document, changing its summary or renaming the subject invalidates the cached result. Drafts do not contribute. A cache hit returns `cached: true`. Both endpoints return `Cache-Control: private, no-store`. Retry a `SUMMARY_SOURCE_CHANGED` conflict with a fresh GET.
+
+| Summary | Fields |
+| --- | --- |
+| `document_summary` | `overview` string, `key_points` (1–12 strings), `important_formulas` (0–10 objects with `name` and `latex`), `key_takeaways` (1–8 strings) |
+| `subject_summary` | `overview` string, `topics` (1–20 objects with `title` and `concepts` of 1–20 strings), `key_takeaways` (1–12 strings), `source_document_ids` (ordered integer scan IDs) |
+
+Example response from `GET /subjects/3/scans/7/summary`
+
+```json
+{
+  "success": true, "code": "SUCCESS", "message": "Summary loaded",
+  "data": {
+    "scan_id": 7, "cached": true,
+    "document_summary": {
+      "overview": "Breadth-first search", "key_points": ["Visit nodes by level."],
+      "important_formulas": [], "key_takeaways": ["Use a queue for BFS."]
+    }
+  },
+  "errors": null, "meta": null
+}
+```
+
+Example response from `GET /subjects/3/summary`
+
+```json
+{
+  "success": true, "code": "SUCCESS", "message": "Summary loaded",
+  "data": {
+    "subject_id": 3, "cached": false, "summary_updated_at": "2026-12-18T08:30:00.000Z",
+    "subject_summary": {
+      "overview": "Graph traversal", "topics": [{"title": "Traversal", "concepts": ["BFS"]}],
+      "key_takeaways": ["Use a queue for BFS."], "source_document_ids": [7, 8]
+    }
+  },
+  "errors": null, "meta": null
+}
+```
+
+### Layout
 
 Standalone layout request accepts 1–1000 `nodes` with `canonical_key` and optional nullable `pos_x`, `pos_y`, `pos_z` in [0, 1], plus up to 5000 `edges` in the same shape as above. It returns the AI layout's nodes (positions and computed presentation fields), edges and warnings. It does not check subject ownership because no subject ID is supplied; it requires a valid access JWT and does not persist coordinates. Commit already performs layout by default, so clients normally do not need this route.
 

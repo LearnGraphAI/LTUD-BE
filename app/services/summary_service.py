@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
 from app.models.learning import DocumentScan, Subject
 from app.repositories.graph_repository import GraphRepository
+from app.services.graph_errors import GraphServiceError
 from app.schemas.summary_schema import DocumentSummarySchema, SubjectSummarySchema
 from app.services.ai_service import AiService, AiServiceError
 from app.services.subject_service import SubjectService, SubjectServiceError
@@ -19,9 +20,9 @@ def _owned(subject_id: int, actor_id: str) -> Subject:
 def _scan(subject_id: int, scan_id: int) -> DocumentScan:
     scan = GraphRepository.get_scan(scan_id)
     if scan is None or scan.subject_id != subject_id:
-        raise SubjectServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
+        raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND")
     if scan.status != "COMPLETED":
-        raise SubjectServiceError("Commit the scan first", "SCAN_NOT_COMPLETED", 409)
+        raise GraphServiceError("Commit the scan first", "SCAN_NOT_COMPLETED")
     return scan
 
 
@@ -33,7 +34,7 @@ def _source(scan: DocumentScan) -> dict:
             "\n".join(filter(None, (note.source_summary, note.source_formula_latex))) for note in notes
         ).strip()
     if not markdown:
-        raise SubjectServiceError("No readable scan content", "SUMMARY_SOURCE_EMPTY", 422,
+        raise GraphServiceError("No readable scan content", "SUMMARY_SOURCE_EMPTY",
                                   {"scan_id": [str(scan.id)]})
     return {"document_title": scan.title, "extracted_markdown": markdown}
 
@@ -45,9 +46,9 @@ def _validated(data: dict, key: str, schema) -> dict:
         raise AiServiceError("AI service returned an invalid summary") from exc
 
 
-def _changed() -> SubjectServiceError:
-    return SubjectServiceError("Source material changed during generation. Retry the request.",
-                               "SUMMARY_SOURCE_CHANGED", 409)
+def _changed() -> GraphServiceError:
+    return GraphServiceError("Source material changed during generation. Retry the request.",
+                               "SUMMARY_SOURCE_CHANGED")
 
 
 def _document(subject_id: int, scan_id: int, actor_id: str, config: dict) -> dict:
@@ -95,10 +96,10 @@ def _subject(subject_id: int, actor_id: str, config: dict) -> dict:
 
     source = _snapshot(subject)
     if not source["documents"]:
-        raise SubjectServiceError("No completed documents", "NO_COMPLETED_DOCUMENTS", 422,
+        raise GraphServiceError("No completed documents", "NO_COMPLETED_DOCUMENTS",
                                   {"subject_id": ["Commit at least one document first"]})
     if len(source["documents"]) > 500:
-        raise SubjectServiceError("Subject exceeds summary limit", "VALIDATION_ERROR", 422,
+        raise GraphServiceError("Subject exceeds summary limit", "VALIDATION_ERROR",
                                   {"subject_id": ["At most 500 completed documents are supported"]})
     for doc in source["documents"]:
         if doc["document_summary"] is None:
@@ -133,7 +134,7 @@ def get_summary(subject_id: int, actor_id: str, config: dict, scan_id: int | Non
         return _subject(subject_id, actor_id, config)
     except SQLAlchemyError as exc:
         db.session.rollback()
-        raise SubjectServiceError("Database unavailable", "DATABASE_UNAVAILABLE", 503) from exc
-    except (AiServiceError, SubjectServiceError):
+        raise GraphServiceError("Database unavailable", "DATABASE_UNAVAILABLE") from exc
+    except (AiServiceError, SubjectServiceError, GraphServiceError):
         db.session.rollback()
         raise

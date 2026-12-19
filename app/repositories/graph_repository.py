@@ -7,7 +7,7 @@ from app.models.flashcard import Flashcard
 from app.models.user import User
 from app.models.learning import (
     ConceptEdge, ConceptNode, DiagnosticQuestion, DocumentConcept, DocumentEdge, DocumentScan,
-    QuizAttempt, StudySession, Subject,
+    PendingStorageDeletion, QuizAttempt, StudySession, Subject,
 )
 
 
@@ -155,6 +155,23 @@ class GraphRepository:
     @staticmethod
     def get_scan(scan_id: int) -> DocumentScan | None:
         return db.session.get(DocumentScan, scan_id)
+
+    @staticmethod
+    def enqueue_storage_deletion(key: str) -> None:
+        db.session.add(PendingStorageDeletion(storage_key=key))
+
+    @staticmethod
+    def lock_due_deletions(now: datetime, keys: list[str] | None = None) -> list[PendingStorageDeletion]:
+        job = PendingStorageDeletion
+        query = job.query.filter(job.next_attempt_at <= now)
+        if keys is not None:
+            query = query.filter(job.storage_key.in_(keys))
+        return (query.order_by(job.next_attempt_at, job.storage_key)
+                .limit(100).with_for_update(skip_locked=True).all())
+
+    @staticmethod
+    def delete_storage_job(job: PendingStorageDeletion) -> None:
+        db.session.delete(job)
 
     @staticmethod
     def delete_scan(scan: DocumentScan) -> None:

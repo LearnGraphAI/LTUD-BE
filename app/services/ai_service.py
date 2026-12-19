@@ -36,16 +36,24 @@ class AiService:
         if not isinstance(body, dict):
             raise AiServiceError("Invalid response from AI service", "AI_SERVICE_ERROR", 502)
 
-        if resp.status_code >= 400 or not body.get("success"):
-            if resp.status_code == 401:
-                raise AiServiceError("AI service authentication failed", "AI_SERVICE_ERROR", 502)
-            status_code = resp.status_code if 400 <= resp.status_code < 600 else 502
-            raise AiServiceError(
-                body.get("message") or "AI service request failed",
-                code=body.get("code") or "AI_SERVICE_ERROR",
-                status_code=status_code,
-                errors=body.get("errors"),
-            )
+        if not 200 <= resp.status_code < 300 or body.get("success") is not True:
+            # Never forward upstream exception text, payloads or signed URLs to clients.
+            code = body.get("code")
+            public_errors = {
+                (400, "BAD_REQUEST"): "Unable to read the uploaded file",
+                (413, "IMAGE_TOO_LARGE"): "Image exceeds the supported size",
+                (413, "FILE_TOO_LARGE"): "File exceeds the supported size",
+                (422, "VALIDATION_ERROR"): "AI input validation failed",
+                (422, "UNREADABLE_DOCUMENT"): "Document is unreadable",
+                (503, "SERVICE_UNAVAILABLE"): "AI service is unavailable",
+                (503, "AI_SERVICE_ERROR"): "AI service is unavailable",
+                (504, "AI_SERVICE_TIMEOUT"): "AI service timed out",
+            }
+            message = public_errors.get((resp.status_code, code)) if isinstance(code, str) else None
+            if message:
+                errors = {"_schema": [message]} if code == "VALIDATION_ERROR" else None
+                raise AiServiceError(message, code, resp.status_code, errors)
+            raise AiServiceError("AI service request failed")
 
         return body.get("data")
 

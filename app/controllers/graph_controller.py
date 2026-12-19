@@ -1,14 +1,16 @@
 from flask import current_app
 from marshmallow import ValidationError
 
+from app.controllers.graph_errors import graph_error, validation_error
+from app.services.graph_errors import GraphServiceError
 from app.schemas.graph_schema import GraphCommitRequestSchema, PresignScanUploadRequestSchema, SubmitPreviewSchema
-from app.services.graph_service import GraphService, GraphServiceError
+from app.services.graph_service import GraphService
 from app.services.ai_service import AiServiceError
 from app.services.subject_service import SubjectServiceError
 from app.services.preview_service import get_previews, get_user_previews
 from app.services.storage_service import StorageServiceError
 from app.services.summary_service import get_summary
-from app.utils.response import error_response, success_response
+from app.utils.response import success_response
 
 
 class GraphController:
@@ -21,16 +23,16 @@ class GraphController:
     def previews(subject_id, actor_id, scan_id=None):
         try:
             data = get_previews(subject_id, actor_id, current_app.config, scan_id)
-        except (SubjectServiceError, StorageServiceError) as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+        except (GraphServiceError, SubjectServiceError, StorageServiceError) as exc:
+            return graph_error(exc)
         return success_response(data=data, message="Preview loaded", headers={"Cache-Control": "private, no-store"})
 
     @staticmethod
     def summary(subject_id: int, actor_id: str, scan_id: int | None = None):
         try:
             data = get_summary(subject_id, actor_id, current_app.config, scan_id)
-        except (SubjectServiceError, AiServiceError) as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+        except (GraphServiceError, SubjectServiceError, AiServiceError) as exc:
+            return graph_error(exc)
         return success_response(data=data, message="Summary loaded", headers={"Cache-Control": "private, no-store"})
 
     @staticmethod
@@ -38,7 +40,7 @@ class GraphController:
         try:
             data = GraphService.get_subject_graph(subject_id, actor_id, current_app.config)
         except GraphServiceError as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+            return graph_error(exc)
         return success_response(data=data, message="Subject graph loaded", code="SUCCESS", status_code=200)
 
     @staticmethod
@@ -46,12 +48,12 @@ class GraphController:
         try:
             values = PresignScanUploadRequestSchema().load(payload)
         except ValidationError as exc:
-            return error_response("Request validation failed", "VALIDATION_ERROR", 422, exc.messages)
+            return validation_error(exc)
 
         try:
             data = GraphService.presign_scan_upload(subject_id, actor_id, values, current_app.config)
         except GraphServiceError as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+            return graph_error(exc)
 
         return success_response(
             data=data,
@@ -65,7 +67,7 @@ class GraphController:
         try:
             data = GraphService.get_scan_detail(subject_id, scan_id, actor_id, current_app.config)
         except GraphServiceError as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+            return graph_error(exc)
         return success_response(data=data, message="Document scan loaded",
                                 headers={"Cache-Control": "private, no-store"})
 
@@ -74,7 +76,7 @@ class GraphController:
         try:
             GraphService.delete_scan(subject_id, scan_id, actor_id, current_app.config)
         except GraphServiceError as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+            return graph_error(exc)
         return success_response(data=None, message="Document scan deleted", code="SUCCESS", status_code=200)
 
     @staticmethod
@@ -83,12 +85,12 @@ class GraphController:
             schema = GraphCommitRequestSchema() if "nodes" in payload else SubmitPreviewSchema()
             values = schema.load(payload)
         except ValidationError as exc:
-            return error_response("Request validation failed", "VALIDATION_ERROR", 422, exc.messages)
+            return validation_error(exc)
 
         try:
             data = GraphService.commit_graph(subject_id, actor_id, values, current_app.config)
         except GraphServiceError as exc:
-            return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
+            return graph_error(exc)
 
         return success_response(
             data=data,

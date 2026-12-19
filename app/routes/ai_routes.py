@@ -19,32 +19,19 @@ def extract_graph():
       - in: body
         name: body
         required: true
-        schema:
-          type: object
-          required: [subject_id, scan_id]
-          properties:
-            subject_id: {type: integer}
-            scan_id: {type: integer}
-            existing_nodes:
-              type: array
-              items:
-                type: object
-                required: [canonical_key, title]
-                properties:
-                  canonical_key: {type: string}
-                  title: {type: string}
+        schema: {$ref: '#/definitions/ExtractGraphRequest'}
     responses:
       200: {description: Preview valid for 24 hours with optional document summary, schema: {$ref: '#/definitions/ExtractionEnvelope'}}
-      400: {description: INVALID_REQUEST, EMPTY_FILE, or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
+      400: {description: INVALID_REQUEST or BAD_REQUEST or EMPTY_FILE or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: SCAN_FAILED or PREVIEW_LIMIT_REACHED (five per account) or SCAN_STATE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
-      410: {description: SCAN_EXPIRED}
+      410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
       413: {description: IMAGE_TOO_LARGE or FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
-      422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT or NO_CONCEPTS, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: SERVICE_UNAVAILABLE or DATABASE_UNAVAILABLE or AI_SERVICE_ERROR or AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       504: {description: AI_SERVICE_TIMEOUT, schema: {$ref: '#/definitions/Envelope'}}
     """
     payload = request.get_json(silent=True)
@@ -65,32 +52,19 @@ def extract_graph_pdf():
       - in: body
         name: body
         required: true
-        schema:
-          type: object
-          required: [subject_id, scan_id]
-          properties:
-            subject_id: {type: integer}
-            scan_id: {type: integer}
-            existing_nodes:
-              type: array
-              items:
-                type: object
-                required: [canonical_key, title]
-                properties:
-                  canonical_key: {type: string}
-                  title: {type: string}
+        schema: {$ref: '#/definitions/ExtractGraphRequest'}
     responses:
       200: {description: PDF preview valid for 24 hours with optional document summary, schema: {$ref: '#/definitions/ExtractionEnvelope'}}
-      400: {description: INVALID_REQUEST, EMPTY_FILE, or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
+      400: {description: INVALID_REQUEST or BAD_REQUEST or EMPTY_FILE or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
       409: {description: SCAN_FAILED or PREVIEW_LIMIT_REACHED (five per account) or SCAN_STATE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
-      410: {description: SCAN_EXPIRED}
+      410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
       413: {description: FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
-      422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT or NO_CONCEPTS, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: SERVICE_UNAVAILABLE or DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
       504: {description: AI_SERVICE_TIMEOUT, schema: {$ref: '#/definitions/Envelope'}}
     """
     payload = request.get_json(silent=True)
@@ -114,33 +88,39 @@ def layout_graph():
         schema:
           type: object
           required: [nodes]
+          example: {nodes: [{canonical_key: bfs}]}
+          additionalProperties: false
           properties:
             nodes:
               type: array
+              minItems: 1
+              maxItems: 1000
               items:
                 type: object
                 required: [canonical_key]
                 properties:
-                  canonical_key: {type: string}
-                  pos_x: {type: number, x-nullable: true}
-                  pos_y: {type: number, x-nullable: true}
-                  pos_z: {type: number, x-nullable: true}
+                  canonical_key: {type: string, minLength: 1, maxLength: 128}
+                  pos_x: {type: number, minimum: 0, maximum: 1, x-nullable: true}
+                  pos_y: {type: number, minimum: 0, maximum: 1, x-nullable: true}
+                  pos_z: {type: number, minimum: 0, maximum: 1, x-nullable: true}
             edges:
               type: array
+              maxItems: 5000
               items:
                 type: object
                 required: [source_canonical_key, target_canonical_key]
                 properties:
-                  source_canonical_key: {type: string}
-                  target_canonical_key: {type: string}
-                  relation_type: {type: string, default: PREREQUISITE}
-                  weight: {type: number, default: 1.0}
+                  source_canonical_key: {type: string, minLength: 1, maxLength: 128}
+                  target_canonical_key: {type: string, minLength: 1, maxLength: 128}
+                  relation_type: {type: string, enum: [PREREQUISITE, PART_OF, RELATED], default: PREREQUISITE}
+                  weight: {type: number, minimum: 0, maximum: 1, default: 1.0}
     responses:
-      200: {description: Layout computed, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Layout computed, schema: {$ref: '#/definitions/LayoutEnvelope'}}
+      400: {description: INVALID_REQUEST, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
-      503: {description: SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: SERVICE_UNAVAILABLE or AI_SERVICE_ERROR or DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
       504: {description: AI_SERVICE_TIMEOUT, schema: {$ref: '#/definitions/Envelope'}}
     """
     payload = request.get_json(silent=True)

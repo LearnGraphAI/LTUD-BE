@@ -11,7 +11,7 @@
 
 ## Authentication and authorization
 
-- JWTManager is part of the baseline extension stack; actual authentication endpoints and user schema are not established.
+- Use the existing JWTManager callbacks for protected endpoints. Check `docs/project/API_CONTRACT.md` and `docs/database/users.md` for current authentication and identity contracts.
 - Implement authentication only when requested and supported by approved domain requirements.
 - Use vetted password hashing (e.g. Werkzeug password hashing or an approved Argon2 implementation); never store plaintext or reversible passwords.
 - Verify JWT signature, expiration and required claims through the configured library.

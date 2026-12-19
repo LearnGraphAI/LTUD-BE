@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
 from app.models.learning import ConceptEdge, ConceptNode, DocumentEdge, DocumentScan, Subject
 from app.repositories.graph_repository import GraphRepository
+from app.services.graph_errors import GraphServiceError
 from app.schemas.graph_schema import serialize_edge, serialize_node, serialize_scan, serialize_source
 from app.schemas.subject_schema import serialize_subject
 from app.services.ai_service import AiService, AiServiceError
@@ -18,14 +19,6 @@ from app.services.subject_service import SubjectService, SubjectServiceError
 from app.utils.datetime_utils import utc_now
 
 logger = logging.getLogger(__name__)
-
-
-class GraphServiceError(Exception):
-    def __init__(self, message: str, code: str, status_code: int, errors=None):
-        super().__init__(message)
-        self.code = code
-        self.status_code = status_code
-        self.errors = errors
 
 
 def normalize_canonical_key(text: str) -> str:
@@ -235,7 +228,7 @@ class GraphService:
         try:
             return SubjectService.get_subject(subject_id, actor_id)
         except SubjectServiceError as exc:
-            raise GraphServiceError(str(exc), exc.code, exc.status_code, exc.errors) from exc
+            raise GraphServiceError(str(exc), exc.code, exc.errors) from exc
 
     @staticmethod
     def presign_scan_upload(subject_id: int, actor_id: str, values: dict, config: dict) -> dict:
@@ -252,16 +245,12 @@ class GraphService:
             raise GraphServiceError(
                 f"File size exceeds maximum limit of {max_bytes} bytes",
                 err_code,
-                413,
             )
 
-        try:
-            check_preview_capacity(actor_id)
-        except SubjectServiceError as exc:
-            raise GraphServiceError(str(exc), exc.code, exc.status_code, exc.errors) from exc
+        check_preview_capacity(actor_id)
 
         if not StorageService.is_configured(config):
-            raise GraphServiceError("Object storage is not configured", "SERVICE_UNAVAILABLE", 503)
+            raise GraphServiceError("Object storage is not configured", "SERVICE_UNAVAILABLE")
 
         now = utc_now()
         original_filename = (values.get("filename") or "").strip() or None
@@ -289,10 +278,10 @@ class GraphService:
             db.session.commit()
         except StorageServiceError as exc:
             db.session.rollback()
-            raise GraphServiceError(str(exc), exc.code, exc.status_code, exc.errors) from exc
+            raise GraphServiceError(str(exc), exc.code, exc.errors) from exc
         except SQLAlchemyError as exc:
             db.session.rollback()
-            raise GraphServiceError("Could not initialize document scan", "DATABASE_UNAVAILABLE", 503) from exc
+            raise GraphServiceError("Could not initialize document scan", "DATABASE_UNAVAILABLE") from exc
 
         return {
             "scan_id": scan.id,
@@ -329,9 +318,9 @@ class GraphService:
         GraphService._verify_subject_ownership(subject_id, actor_id)
         scan = GraphRepository.get_scan(scan_id)
         if scan is None or scan.subject_id != subject_id:
-            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
+            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND")
         if expired(scan):
-            raise GraphServiceError("Scan expired", "SCAN_EXPIRED", 410)
+            raise GraphServiceError("Scan expired", "SCAN_EXPIRED")
         detail = serialize_scan(
             scan,
             file_url=_safe_download_url(config, scan.storage_key, download_ttl(scan, config)),
@@ -346,7 +335,7 @@ class GraphService:
         GraphRepository.lock_subject(subject_id)
         scan = GraphRepository.lock_scan(scan_id, subject_id)
         if scan is None or scan.subject_id != subject_id:
-            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
+            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND")
 
         storage_key = scan.storage_key
         try:
@@ -360,12 +349,12 @@ class GraphService:
                 retire_detached_nodes(subject_id, nodes, detached)
                 _refresh_graph(subject, list(active.values()), edges, set(active), config, warnings)
                 if warnings:
-                    logger.warning("Scan removal graph refresh: %s", warnings)
+                    logger.warning("Scan removal graph refresh returned %d warnings", len(warnings))
             GraphRepository.delete_scan(scan)
             db.session.commit()
         except SQLAlchemyError as exc:
             db.session.rollback()
-            raise GraphServiceError("Could not delete document scan", "DATABASE_UNAVAILABLE", 503) from exc
+            raise GraphServiceError("Could not delete document scan", "DATABASE_UNAVAILABLE") from exc
 
         drain_deletions(config, [storage_key])
 
@@ -375,19 +364,20 @@ class GraphService:
         GraphRepository.lock_subject(subject_id)
         scan = GraphRepository.lock_scan(values["scan_id"], subject_id)
         if scan is None or scan.subject_id != subject_id:
-            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
+            raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND")
 
         if scan.status == "FAILED":
-            raise GraphServiceError("Failed document scan cannot be reused", "SCAN_FAILED", 409)
+            raise GraphServiceError("Failed document scan cannot be reused", "SCAN_FAILED")
 
         now = utc_now()
         warnings: list[str] = []
 
         if expired(scan):
-            raise GraphServiceError("Scan expired", "SCAN_EXPIRED", 410)
+            raise GraphServiceError("Scan expired", "SCAN_EXPIRED")
         if scan.status == "PREVIEW" and scan.preview_data:
             if "nodes" in values:
-                raise GraphServiceError("Submit only scan_id for previews", "VALIDATION_ERROR", 422)
+                raise GraphServiceError("Submit only scan_id for previews", "VALIDATION_ERROR",
+                                            {"nodes": ["Submit only scan_id for previews."]})
             values = {"nodes": scan.preview_data["nodes"], "edges": scan.preview_data.get("edges", [])}
             scan.confirmed_at = now
             scan.preview_data = None
@@ -395,7 +385,7 @@ class GraphService:
         elif not (scan.status in ("PENDING", "COMPLETED") and scan.expires_at is None
                   and scan.confirmed_at is None and "nodes" in values):
             # Only pre-migration manual snapshots can still use the old full-body contract.
-            raise GraphServiceError("Scan has no active preview", "SCAN_NOT_IN_PREVIEW", 409)
+            raise GraphServiceError("Scan has no active preview", "SCAN_NOT_IN_PREVIEW")
 
         previous_source = (scan.status, scan.title, scan.extracted_markdown, scan.document_summary)
         if values.get("document_title"):
@@ -475,7 +465,7 @@ class GraphService:
             db.session.commit()
         except SQLAlchemyError as exc:
             db.session.rollback()
-            raise GraphServiceError("Could not commit knowledge graph", "DATABASE_UNAVAILABLE", 503) from exc
+            raise GraphServiceError("Could not commit knowledge graph", "DATABASE_UNAVAILABLE") from exc
 
         doc_count = len(GraphRepository.list_scans_by_subject(subject_id))
         gap_count = sum(1 for n in all_nodes if n.mastery_status == "GAP")

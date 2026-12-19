@@ -16,7 +16,7 @@
 - Apply test-specific configuration before extension initialization; adapt the factory to accept overrides when necessary.
 - Never use production or shared development databases for destructive tests.
 - Use isolated temporary databases and synthetic data; clean up test state.
-- SQLite may be suitable for fast tests, but verify MySQL-specific behavior against an isolated MySQL instance when relevant.
+- Use SQLite for fast tests where appropriate. Verify PostgreSQL migrations, row locks and concurrent preview admission on an isolated PostgreSQL instance.
 - Avoid real network calls in unit tests; mock external boundaries.
 
 ## Verification commands

@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
-from app.models.learning import PendingStorageDeletion
 from app.repositories.graph_repository import GraphRepository
 from app.services.storage_service import StorageService
 from app.utils.datetime_utils import utc_now
@@ -36,21 +35,17 @@ def download_ttl(scan, config):
     return min(int(config.get("R2_PRESIGN_DOWNLOAD_EXPIRES_SECONDS", 900)), max(0, remaining))
 
 
-def enqueue_deletions(keys):
+def enqueue_deletions(keys: list[str]) -> None:
     for key in set(keys):
         if key and key != "pending":
-            db.session.add(PendingStorageDeletion(storage_key=key))
+            GraphRepository.enqueue_storage_deletion(key)
 
 
-def drain_deletions(config, keys=None):
+def drain_deletions(config: dict, keys: list[str] | None = None) -> None:
     """Run after the scan transaction commits. R2 deletes can safely be replayed."""
     try:
         while True:
-            query = PendingStorageDeletion.query.filter(PendingStorageDeletion.next_attempt_at <= utc_now())
-            if keys is not None:
-                query = query.filter(PendingStorageDeletion.storage_key.in_(keys))
-            jobs = (query.order_by(PendingStorageDeletion.next_attempt_at)
-                    .limit(100).with_for_update(skip_locked=True).all())
+            jobs = GraphRepository.lock_due_deletions(utc_now(), keys)
             if not jobs:
                 db.session.commit()
                 return
@@ -65,16 +60,16 @@ def drain_deletions(config, keys=None):
                     job.attempts += 1
                     job.next_attempt_at = utc_now() + timedelta(minutes=min(60, 2 ** min(6, job.attempts)))
                 else:
-                    db.session.delete(job)
+                    GraphRepository.delete_storage_job(job)
             db.session.commit()
             if len(jobs) < 100:
                 return
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
         db.session.rollback()
-        logger.exception("Storage deletion queue unavailable. Pending jobs will be retried")
+        logger.error("Storage deletion queue unavailable (%s). Jobs will be retried", type(exc).__name__)
 
 
-def cleanup_scans(config):
+def cleanup_scans(config: dict) -> None:
     now = utc_now()
     while True:
         scans = GraphRepository.list_stale_unfinished_scans(now, now - SCAN_TTL)
@@ -105,7 +100,7 @@ def cleanup_worker(app) -> None:
         try:
             with app.app_context():
                 cleanup_scans(app.config)
-        except Exception:
-            logger.exception("Scan cleanup failed. Next run at midnight UTC+07:00")
+        except Exception as exc:
+            logger.error("Scan cleanup failed (%s). Next run at midnight UTC+07:00", type(exc).__name__)
         # Recalculate from the calendar so cleanup duration never shifts the next run.
         run_at = _midnight(utc_now()) + timedelta(days=1)

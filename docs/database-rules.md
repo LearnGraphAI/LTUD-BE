@@ -3,7 +3,7 @@
 ## Source of truth
 
 - Read `docs/database/README.md` and the files for affected tables and their inbound/outbound references before any persistence change.
-- The initial eight-table PostgreSQL schema is defined in `docker/init/001_schema.sql` and documented in `docs/database/`. Do not invent additional tables, columns, relationships or seed data.
+- The current PostgreSQL snapshot is defined in `docker/init/001_schema.sql` and documented in `docs/database/README.md`. Include Alembic metadata separately from application tables. Do not invent additional tables, columns, relationships or seed data.
 - Obtain schema requirements from the task and reconcile with actual models/migrations before implementing.
 - Use SQLAlchemy models under `app/models/` and repository operations under `app/repositories/`.
 - Use `DATABASE_URL` via configuration; never embed credentials in code.
@@ -29,8 +29,8 @@
 
 ## Migrations
 
-- The Docker initialization SQL is the initial baseline, executed only for an empty volume. Do not generate an initial create-table migration against an already initialized database. Implement matching models and a reviewed baseline revision, verify equivalence, then stamp that revision before future Alembic migrations. Never stamp an unverified schema.
-
+- The Docker initialization SQL runs only on an empty volume and records its revision in `alembic_version`. Do not stamp a fresh snapshot again. For existing versioned databases, apply the missing migrations with `python -m flask --app run:app db upgrade`. Verify unversioned legacy schemas before stamping a matching revision.
+- Update the snapshot, its revision marker, the migration chain and the affected table documents together. Compare a fresh installation with upgrades from supported revisions on disposable PostgreSQL databases.
 - Use Flask-Migrate/Alembic; do not use `create_all()` as a production migration substitute.
 - Initialize migration scaffolding once, only when needed and absent.
 - Import all relevant models before generating migrations.
