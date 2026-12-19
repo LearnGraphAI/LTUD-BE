@@ -5,7 +5,7 @@
 - Physical table: `public.flashcards`
 - Baseline: `docker/init/001_schema.sql` (added for ClickUp `86ez0dkh7`)
 - ORM model: `app/models/flashcard.py` (`Flashcard`).
-- Migration revision: `0002_timestamptz` after reviewed `0001_baseline` stamp.
+- Migration revisions: `0002_timestamptz` converts timestamps where the table already exists; `0004_flashcards_table` creates the table for older databases after `0003_graph_upload_columns`.
 
 ## Purpose and invariants
 
