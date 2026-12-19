@@ -36,6 +36,7 @@ class SubjectRepository:
                 ConceptNode.subject_id.label("subject_id"),
                 func.sum(case((ConceptNode.mastery_status == "GAP", 1), else_=0)).label("gap_count"),
             )
+            .where(ConceptNode.is_archived.is_(False))
             .group_by(ConceptNode.subject_id)
             .subquery()
         )
@@ -122,7 +123,7 @@ class SubjectRepository:
             db.session.execute(
                 select(func.count(ConceptNode.id))
                 .join(Subject, ConceptNode.subject_id == Subject.id)
-                .where(Subject.user_id == user_id, ConceptNode.mastery_status == "GAP")
+                .where(Subject.user_id == user_id, ConceptNode.mastery_status == "GAP", ConceptNode.is_archived.is_(False))
             ).scalar_one()
         )
         return {

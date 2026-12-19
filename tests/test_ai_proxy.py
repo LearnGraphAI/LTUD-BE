@@ -139,7 +139,7 @@ def test_extract_graph_happy_path_uses_r2_presigned_url(client):
                 "extracted_markdown": "# Bias",
                 "ocr_engine_used": "paddleocr_vl",
                 "used_vision_fallback": False,
-                "nodes": [{"canonical_key": "bias", "title": "Bias"}],
+                "nodes": [{"canonical_key": "bias", "title": "Bias", "summary": "Error"}],
                 "edges": [],
                 "warnings": [],
             },
@@ -171,7 +171,7 @@ def test_extract_graph_happy_path_uses_r2_presigned_url(client):
     assert mock_post.call_args.kwargs["json"]["file_url"] == "https://acct.r2.cloudflarestorage.com/ai-fetch"
 
     with client.application.app_context():
-        assert db.session.get(DocumentScan, scan_id).status == "PROCESSING"
+        assert db.session.get(DocumentScan, scan_id).status == "PREVIEW"
 
 
 def test_extract_graph_file_not_uploaded_and_oversized_and_failed_status(client):
@@ -236,7 +236,7 @@ def test_extract_graph_pdf_routing_and_non_pdf_rejection(client):
             "success": True,
             "code": "SUCCESS",
             "message": "OK",
-            "data": {"total_pages": 2, "pages_processed": 2, "nodes": [], "edges": []},
+            "data": {"total_pages": 2, "pages_processed": 2, "nodes": [{"canonical_key": "a", "title": "A", "summary": "Text"}], "edges": []},
             "errors": None,
             "meta": None,
         },

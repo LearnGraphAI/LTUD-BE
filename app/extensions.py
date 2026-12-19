@@ -55,6 +55,76 @@ redis_client = RedisExtension()
 swagger = Swagger(template={
     "securityDefinitions": {"Bearer": {"type": "apiKey", "name": "Authorization", "in": "header", "description": "Bearer <JWT>"}},
     "definitions": {
+        "DocumentSummary": {"type": "object", "x-nullable": True,
+            "required": ["overview", "key_points", "important_formulas", "key_takeaways"],
+            "properties": {
+                "overview": {"type": "string", "example": "BFS visits vertices by level."},
+                "key_points": {"type": "array", "items": {"type": "string"}},
+                "important_formulas": {"type": "array", "items": {"type": "object",
+                    "required": ["name", "latex"], "properties": {"name": {"type": "string"}, "latex": {"type": "string"}}}},
+                "key_takeaways": {"type": "array", "items": {"type": "string"}},
+            }},
+        "SubjectSummary": {"type": "object", "properties": {
+            "overview": {"type": "string"},
+            "topics": {"type": "array", "items": {"type": "object", "properties": {
+                "title": {"type": "string"}, "concepts": {"type": "array", "items": {"type": "string"}},
+            }}},
+            "key_takeaways": {"type": "array", "items": {"type": "string"}},
+            "source_document_ids": {"type": "array", "items": {"type": "integer"}, "example": [101, 102]},
+        }},
+        "UserPreviewListEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "required": ["total", "previews"], "properties": {
+                "total": {"type": "integer", "minimum": 0, "example": 1},
+                "previews": {"type": "array", "items": {"type": "object", "properties": {
+                    "id": {"type": "integer", "example": 42},
+                    "subject_id": {"type": "integer", "example": 7},
+                    "subject_name": {"type": "string", "example": "Calculus"},
+                    "title": {"type": "string", "example": "Integrals"},
+                    "mime_type": {"type": "string", "example": "application/pdf"},
+                    "status": {"type": "string", "enum": ["PREVIEW"]},
+                    "expires_at": {"$ref": "#/definitions/UtcTimestamp"},
+                    "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+                }}},
+            }},
+        }}]},
+        "PreviewListEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "previews": {"type": "array", "items": {"type": "object", "properties": {
+                    "id": {"type": "integer"}, "subject_id": {"type": "integer"}, "title": {"type": "string"},
+                    "status": {"type": "string", "enum": ["PREVIEW"]},
+                    "expires_at": {"$ref": "#/definitions/UtcTimestamp"},
+                    "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+                }}},
+            }},
+        }}]},
+        "ExtractionEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "status": {"type": "string", "enum": ["PREVIEW"]},
+                "subject_id": {"type": "integer"}, "document_title": {"type": "string"},
+                "expires_at": {"$ref": "#/definitions/UtcTimestamp"}, "file_url": {"type": "string"},
+                "total_pages": {"type": "integer"}, "pages_processed": {"type": "integer"},
+                "ocr_engines_used": {"type": "array", "items": {"type": "string"}},
+                "vision_fallback_pages": {"type": "array", "items": {"type": "integer"}},
+                "ocr_engine_used": {"type": "string"}, "used_vision_fallback": {"type": "boolean"},
+                "scan_id": {"type": "integer"}, "document_summary": {"$ref": "#/definitions/DocumentSummary"},
+                "extracted_markdown": {"type": "string"}, "warnings": {"type": "array", "items": {"type": "string"}},
+                "nodes": {"type": "array", "items": {"type": "object"}},
+                "edges": {"type": "array", "items": {"type": "object"}},
+            }},
+        }}]},
+        "DocumentSummaryEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "scan_id": {"type": "integer"}, "cached": {"type": "boolean"},
+                "document_summary": {"$ref": "#/definitions/DocumentSummary"},
+            }},
+        }}]},
+        "SubjectSummaryEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "subject_id": {"type": "integer"}, "cached": {"type": "boolean"},
+                "summary_updated_at": {"$ref": "#/definitions/UtcTimestamp"},
+                "subject_summary": {"$ref": "#/definitions/SubjectSummary"},
+            }},
+        }}]},
         "UtcTimestamp": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with millisecond precision and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
         "Subject": {"type": "object", "required": ["id", "user_id", "name", "code", "description", "color_hex", "coverage_percent", "document_count", "gap_count", "created_at", "updated_at"], "properties": {
             "id": {"type": "integer"}, "user_id": {"type": "string"}, "name": {"type": "string"},
@@ -75,6 +145,38 @@ swagger = Swagger(template={
             "created_at": {"$ref": "#/definitions/UtcTimestamp"},
             "updated_at": {"$ref": "#/definitions/UtcTimestamp"},
         }},
+        "GraphEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "subject": {"$ref": "#/definitions/Subject"},
+                "scan": {"type": "object", "properties": {
+                    "id": {"type": "integer"}, "document_summary": {"$ref": "#/definitions/DocumentSummary"},
+                }},
+                "warnings": {"type": "array", "items": {"type": "string"}},
+                "nodes": {"type": "array", "items": {"type": "object", "properties": {
+                    "id": {"type": "integer"}, "canonical_key": {"type": "string"},
+                    "document_id": {"type": "integer", "x-nullable": True, "description": "Primary scan"},
+                    "document_ids": {"type": "array", "items": {"type": "integer"}, "example": [101, 102]},
+                    "summary": {"type": "string", "description": "Combined concept summary"},
+                    "formula_latex": {"type": "string", "x-nullable": True},
+                }}},
+                "edges": {"type": "array", "items": {"type": "object"}},
+            }},
+        }}]},
+        "ScanDetailEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
+            "data": {"type": "object", "properties": {
+                "status": {"type": "string", "enum": ["PENDING", "PROCESSING", "PREVIEW", "COMPLETED", "FAILED"]},
+                "expires_at": {"type": "string", "format": "date-time", "x-nullable": True},
+                "confirmed_at": {"type": "string", "format": "date-time", "x-nullable": True},
+                "id": {"type": "integer"}, "extracted_markdown": {"type": "string", "x-nullable": True},
+                "document_summary": {"$ref": "#/definitions/DocumentSummary"},
+                "file_url": {"type": "string", "x-nullable": True},
+                "concepts": {"type": "array", "items": {"type": "object", "properties": {
+                    "node_id": {"type": "integer"}, "source_summary": {"type": "string"},
+                    "source_formula_latex": {"type": "string", "x-nullable": True},
+                    "created_at": {"$ref": "#/definitions/UtcTimestamp"},
+                }}},
+            }},
+        }}]},
         "SubjectEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
             "data": {"$ref": "#/definitions/Subject"},
         }}]},

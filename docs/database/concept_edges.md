@@ -5,11 +5,14 @@
 - Physical table: `public.concept_edges`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`ConceptEdge`).
-- Migration revision: `0001_baseline` only; no timestamp columns.
+- Migration revision: `0005_scan_removal` adds legacy_weight and the inbound document_edges reference.
 
 ## Purpose and invariants
 
 Stores directed graph edges. PREREQUISITE source is the prerequisite of target. Validate same-subject endpoints, weight range 0–1 and prerequisite DAG acyclicity in services; baseline SQL does not enforce these.
+
+Use the maximum of remaining document contributions and any unattributed legacy_weight.
+New edges have a null legacy_weight. Remove all incident edges for a retired endpoint.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -22,6 +25,7 @@ CREATE TABLE concept_edges (
     relation_type TEXT NOT NULL DEFAULT 'PREREQUISITE'
         CHECK (relation_type IN ('PREREQUISITE', 'PART_OF', 'RELATED')),
     weight DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    legacy_weight DOUBLE PRECISION,
     UNIQUE (source_node_id, target_node_id, relation_type),
     CHECK (source_node_id != target_node_id),
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
@@ -40,7 +44,9 @@ CREATE TABLE concept_edges (
 
 ## Inbound references
 
-None.
+| Related table | Source column | Target column | Cardinality (source to target) | On delete | On update |
+|---|---|---|---|---|---|
+| [document_edges](document_edges.md) | `edge_id` | `id` | N:1 | CASCADE | NO ACTION |
 
 ## Indexes
 

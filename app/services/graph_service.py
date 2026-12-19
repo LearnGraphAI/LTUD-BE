@@ -1,15 +1,18 @@
 import logging
 import re
 import unicodedata
-from collections import deque
+from collections import defaultdict, deque
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
-from app.models.learning import ConceptEdge, ConceptNode, DocumentScan
+from app.models.learning import ConceptEdge, ConceptNode, DocumentEdge, DocumentScan, Subject
 from app.repositories.graph_repository import GraphRepository
-from app.schemas.graph_schema import serialize_edge, serialize_node, serialize_scan
+from app.schemas.graph_schema import serialize_edge, serialize_node, serialize_scan, serialize_source
 from app.schemas.subject_schema import serialize_subject
 from app.services.ai_service import AiService, AiServiceError
+from app.services.concept_sources import retire_detached_nodes, sync_scan_sources
+from app.services.preview_service import check_preview_capacity
+from app.services.scan_cleanup import SCAN_TTL, download_ttl, drain_deletions, enqueue_deletions, expired
 from app.services.storage_service import StorageService, StorageServiceError
 from app.services.subject_service import SubjectService, SubjectServiceError
 from app.utils.datetime_utils import utc_now
@@ -47,6 +50,125 @@ def _has_prereq_path(adj: dict[int, set[int]], start_id: int, target_id: int) ->
                 visited.add(nxt)
                 queue.append(nxt)
     return False
+
+
+def _sync_edges(
+    scan: DocumentScan, active: dict[str, ConceptNode], raw_edges: list[dict], warnings: list[str],
+) -> tuple[list[ConceptEdge], int]:
+    """Replace one scan's edge evidence before checking prerequisite cycles."""
+    incoming = {}
+    for raw in raw_edges:
+        src = active.get(normalize_canonical_key(raw["source_canonical_key"]))
+        dst = active.get(normalize_canonical_key(raw["target_canonical_key"]))
+        if src is None or dst is None:
+            warnings.append("Skipped orphan edge")
+            continue
+        if src.id == dst.id:
+            warnings.append(f"Skipped self-loop on '{src.canonical_key}'")
+            continue
+        key = (src.id, dst.id, raw.get("relation_type", "PREREQUISITE"))
+        incoming[key] = max(incoming.get(key, 0.0), float(raw.get("weight", 1.0)))
+
+    links = defaultdict(dict)
+    for source in GraphRepository.list_edge_sources(scan.subject_id):
+        links[source.edge_id][source.document_id] = source
+
+    by_id = {node.id: node for node in active.values()}
+    kept = {}
+    removed = []
+    prerequisites = defaultdict(set)
+    for edge in GraphRepository.list_edges_by_subject(scan.subject_id):
+        key = (edge.source_node_id, edge.target_node_id, edge.relation_type)
+        evidence = links[edge.id]
+        current = evidence.get(scan.id)
+        if current is not None and key not in incoming:
+            GraphRepository.delete_graph_item(evidence.pop(scan.id))
+        if key[0] not in by_id or key[1] not in by_id or (
+            current is not None and not evidence and edge.legacy_weight is None
+        ):
+            for source in evidence.values():
+                GraphRepository.delete_graph_item(source)
+            removed.append(edge)
+            continue
+        kept[key] = edge
+        if key[2] == "PREREQUISITE":
+            prerequisites[key[0]].add(key[1])
+
+    if removed:
+        # Delete the evidence first, before PostgreSQL cascades the parent deletes.
+        GraphRepository.flush()
+        for edge in removed:
+            GraphRepository.delete_graph_item(edge)
+
+    created = 0
+    for key in incoming:
+        if key in kept:
+            continue
+        src, dst, kind = key
+        if kind == "PREREQUISITE":
+            if _has_prereq_path(prerequisites, dst, src):
+                warnings.append(f"Skipped PREREQUISITE cycle edge '{by_id[src].canonical_key}' -> '{by_id[dst].canonical_key}'")
+                continue
+            prerequisites[src].add(dst)
+        edge = ConceptEdge(subject_id=scan.subject_id, source_node_id=src, target_node_id=dst,
+                           relation_type=kind, weight=incoming[key])
+        GraphRepository.add(edge)
+        kept[key] = edge
+        created += 1
+
+    GraphRepository.flush()
+    for key, weight in incoming.items():
+        edge = kept.get(key)
+        if edge is None:
+            continue
+        evidence = links[edge.id]
+        if scan.id not in evidence:
+            source = DocumentEdge(document_id=scan.id, edge_id=edge.id)
+            GraphRepository.add(source)
+            evidence[scan.id] = source
+        evidence[scan.id].source_weight = weight
+    for edge in kept.values():
+        weights = [source.source_weight for source in links[edge.id].values()]
+        if edge.legacy_weight is not None:
+            weights.append(edge.legacy_weight)
+        if weights:
+            edge.weight = max(weights)
+    return list(kept.values()), created
+
+
+def _refresh_graph(
+    subject: Subject, nodes: list[ConceptNode], edges: list[ConceptEdge],
+    existing_keys: set[str], config: dict, warnings: list[str], recompute: bool = True,
+) -> None:
+    mastered = sum(n.mastery_status == "MASTERED" for n in nodes)
+    subject.coverage_percent = round(100 * mastered / len(nodes)) if nodes else 0
+    subject.updated_at = utc_now()
+    if not nodes or not recompute:
+        return
+
+    keys = {n.id: n.canonical_key for n in nodes}
+    payload = {"nodes": [], "edges": [
+        {"source_canonical_key": keys[e.source_node_id], "target_canonical_key": keys[e.target_node_id],
+         "relation_type": e.relation_type, "weight": e.weight} for e in edges
+    ]}
+    for node in nodes:
+        warm = node.canonical_key in existing_keys and (node.pos_x != 0 or node.pos_y != 0)
+        payload["nodes"].append({
+            "canonical_key": node.canonical_key, "pos_x": node.pos_x if warm else None,
+            "pos_y": node.pos_y if warm else None, "pos_z": node.pos_z if warm else None,
+        })
+    try:
+        result = AiService.layout_graph(config, payload)
+        positions = {item["canonical_key"]: item for item in result["nodes"]}
+        coords = [(float(positions[k]["pos_x"]), float(positions[k]["pos_y"]),
+                   float(positions[k].get("pos_z", 0.5))) for k in keys.values()]
+        if not all(0 <= v <= 1 for xyz in coords for v in xyz):
+            raise ValueError("Invalid coordinates")
+    except (AiServiceError, KeyError, TypeError, ValueError, OverflowError):
+        warnings.append("AI layout service unavailable; preserved existing coordinates")
+        return
+    for node, xyz in zip(nodes, coords):
+        node.pos_x, node.pos_y, node.pos_z = xyz
 
 
 def _compute_tier_and_radius(degree: int) -> tuple[str, float]:
@@ -97,11 +219,11 @@ def _compute_graph_metrics(
     return metrics
 
 
-def _safe_download_url(config: dict | None, storage_key: str | None) -> str | None:
-    if not config or not storage_key or storage_key == "pending" or not StorageService.is_configured(config):
+def _safe_download_url(config: dict | None, storage_key: str | None, ttl: int | None = None) -> str | None:
+    if ttl == 0 or not config or not storage_key or storage_key == "pending" or not StorageService.is_configured(config):
         return None
     try:
-        return StorageService.generate_presigned_download_url(config, storage_key)
+        return StorageService.generate_presigned_download_url(config, storage_key, expires_in=ttl)
     except StorageServiceError as exc:
         logger.warning("Could not generate presigned download URL: %s", exc.code)
         return None
@@ -133,6 +255,11 @@ class GraphService:
                 413,
             )
 
+        try:
+            check_preview_capacity(actor_id)
+        except SubjectServiceError as exc:
+            raise GraphServiceError(str(exc), exc.code, exc.status_code, exc.errors) from exc
+
         if not StorageService.is_configured(config):
             raise GraphServiceError("Object storage is not configured", "SERVICE_UNAVAILABLE", 503)
 
@@ -146,6 +273,7 @@ class GraphService:
             file_size_bytes=file_size_bytes,
             original_filename=original_filename,
             status="PENDING",
+            expires_at=now + SCAN_TTL,
             created_at=now,
         )
 
@@ -181,13 +309,14 @@ class GraphService:
         nodes = GraphRepository.list_nodes_by_subject(subject_id)
         edges = GraphRepository.list_edges_by_subject(subject_id)
         scans = GraphRepository.list_scans_by_subject(subject_id)
+        document_ids = GraphRepository.document_ids_by_node(subject_id)
 
         metrics = _compute_graph_metrics(nodes, edges)
         key_by_id = {n.id: n.canonical_key for n in nodes}
 
         return {
             "subject": serialize_subject(subject, doc_count, gap_count),
-            "nodes": [serialize_node(n, metrics.get(n.id)) for n in nodes],
+            "nodes": [serialize_node(n, metrics.get(n.id), document_ids.get(n.id)) for n in nodes],
             "edges": [serialize_edge(e, key_by_id) for e in edges],
             "scans": [
                 serialize_scan(s, file_url=_safe_download_url(config, s.storage_key), include_markdown=False)
@@ -201,33 +330,50 @@ class GraphService:
         scan = GraphRepository.get_scan(scan_id)
         if scan is None or scan.subject_id != subject_id:
             raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
-        return serialize_scan(
+        if expired(scan):
+            raise GraphServiceError("Scan expired", "SCAN_EXPIRED", 410)
+        detail = serialize_scan(
             scan,
-            file_url=_safe_download_url(config, scan.storage_key),
+            file_url=_safe_download_url(config, scan.storage_key, download_ttl(scan, config)),
             include_markdown=True,
         )
+        detail["concepts"] = [serialize_source(s) for s in GraphRepository.list_sources(subject_id, scan_id)]
+        return detail
 
     @staticmethod
     def delete_scan(subject_id: int, scan_id: int, actor_id: str, config: dict) -> None:
-        GraphService._verify_subject_ownership(subject_id, actor_id)
-        scan = GraphRepository.get_scan(scan_id)
+        subject, _, _ = GraphService._verify_subject_ownership(subject_id, actor_id)
+        GraphRepository.lock_subject(subject_id)
+        scan = GraphRepository.lock_scan(scan_id, subject_id)
         if scan is None or scan.subject_id != subject_id:
             raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
 
         storage_key = scan.storage_key
         try:
+            enqueue_deletions([storage_key])
+            if scan.status == "COMPLETED":
+                subject.invalidate_summary()
+                nodes = GraphRepository.list_nodes_by_subject(subject_id)
+                warnings, _, detached = sync_scan_sources(scan, nodes, {}, utc_now())
+                active = {n.canonical_key: n for n in nodes if n.id not in detached}
+                edges, _ = _sync_edges(scan, active, [], warnings)
+                retire_detached_nodes(subject_id, nodes, detached)
+                _refresh_graph(subject, list(active.values()), edges, set(active), config, warnings)
+                if warnings:
+                    logger.warning("Scan removal graph refresh: %s", warnings)
             GraphRepository.delete_scan(scan)
             db.session.commit()
         except SQLAlchemyError as exc:
             db.session.rollback()
             raise GraphServiceError("Could not delete document scan", "DATABASE_UNAVAILABLE", 503) from exc
 
-        StorageService.delete_objects(config, [storage_key])
+        drain_deletions(config, [storage_key])
 
     @staticmethod
     def commit_graph(subject_id: int, actor_id: str, values: dict, config: dict) -> dict:
         subject, _doc_count, _gap_count = GraphService._verify_subject_ownership(subject_id, actor_id)
-        scan = GraphRepository.get_scan(values["scan_id"])
+        GraphRepository.lock_subject(subject_id)
+        scan = GraphRepository.lock_scan(values["scan_id"], subject_id)
         if scan is None or scan.subject_id != subject_id:
             raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
 
@@ -237,30 +383,54 @@ class GraphService:
         now = utc_now()
         warnings: list[str] = []
 
+        if expired(scan):
+            raise GraphServiceError("Scan expired", "SCAN_EXPIRED", 410)
+        if scan.status == "PREVIEW" and scan.preview_data:
+            if "nodes" in values:
+                raise GraphServiceError("Submit only scan_id for previews", "VALIDATION_ERROR", 422)
+            values = {"nodes": scan.preview_data["nodes"], "edges": scan.preview_data.get("edges", [])}
+            scan.confirmed_at = now
+            scan.preview_data = None
+            scan.expires_at = None
+        elif not (scan.status in ("PENDING", "COMPLETED") and scan.expires_at is None
+                  and scan.confirmed_at is None and "nodes" in values):
+            # Only pre-migration manual snapshots can still use the old full-body contract.
+            raise GraphServiceError("Scan has no active preview", "SCAN_NOT_IN_PREVIEW", 409)
+
+        previous_source = (scan.status, scan.title, scan.extracted_markdown, scan.document_summary)
         if values.get("document_title"):
             scan.title = values["document_title"].strip()
-        scan.extracted_markdown = values.get("extracted_markdown") or ""
+        if values.get("extracted_markdown") and values["extracted_markdown"] != scan.extracted_markdown:
+            scan.document_summary = None
+        if values.get("document_summary") is not None:
+            scan.document_summary = values["document_summary"]
+        if values.get("extracted_markdown") or scan.extracted_markdown is None:
+            scan.extracted_markdown = values.get("extracted_markdown") or ""
         scan.status = "COMPLETED"
 
         try:
             GraphRepository.flush()
 
-            existing_nodes = GraphRepository.list_nodes_by_subject(subject_id)
+            existing_nodes = GraphRepository.list_nodes_by_subject(subject_id, include_archived=True)
             node_by_key: dict[str, ConceptNode] = {n.canonical_key: n for n in existing_nodes}
-            pre_existing_keys: set[str] = set(node_by_key.keys())
+            pre_existing_keys = {n.canonical_key for n in existing_nodes if not n.is_archived}
 
             nodes_created = 0
             nodes_updated = 0
 
+            raw_by_key = {}
+            notes_by_key = {}
             for raw_node in values["nodes"]:
                 key = normalize_canonical_key(raw_node["canonical_key"])
+                notes_by_key.setdefault(key, {})[raw_node["summary"].strip()] = None
+                entry = raw_by_key.setdefault(key, dict(raw_node))
+                entry["formula_latex"] = entry.get("formula_latex") or raw_node.get("formula_latex")
 
+            for key, raw_node in raw_by_key.items():
+                raw_node["summary"] = "\n\n".join(notes_by_key[key])
                 existing = node_by_key.get(key)
                 if existing is not None:
-                    existing.title = raw_node["title"].strip()
-                    existing.summary = raw_node["summary"].strip()
-                    if raw_node.get("formula_latex") is not None:
-                        existing.formula_latex = raw_node["formula_latex"]
+                    existing.is_archived = False
                     nodes_updated += 1
                 else:
                     created_node = ConceptNode(
@@ -283,105 +453,31 @@ class GraphService:
 
             GraphRepository.flush()
 
-            existing_edges = GraphRepository.list_edges_by_subject(subject_id)
-            edge_by_triplet: dict[tuple[int, int, str], ConceptEdge] = {
-                (e.source_node_id, e.target_node_id, e.relation_type): e for e in existing_edges
-            }
-            prereq_adj: dict[int, set[int]] = {}
-            for e in existing_edges:
-                if e.relation_type == "PREREQUISITE":
-                    prereq_adj.setdefault(e.source_node_id, set()).add(e.target_node_id)
-
-            edges_created = 0
-            for raw_edge in values.get("edges", []):
-                src_key = normalize_canonical_key(raw_edge["source_canonical_key"])
-                tgt_key = normalize_canonical_key(raw_edge["target_canonical_key"])
-                if src_key == tgt_key:
-                    warnings.append(f"Skipped self-loop on '{src_key}'")
-                    continue
-                src_node = node_by_key.get(src_key)
-                tgt_node = node_by_key.get(tgt_key)
-                if src_node is None or tgt_node is None:
-                    warnings.append(f"Skipped orphan edge '{src_key}' -> '{tgt_key}'")
-                    continue
-
-                rel_type = raw_edge.get("relation_type", "PREREQUISITE")
-                weight = float(raw_edge.get("weight", 1.0))
-                triplet = (src_node.id, tgt_node.id, rel_type)
-
-                existing_edge = edge_by_triplet.get(triplet)
-                if existing_edge is not None:
-                    existing_edge.weight = max(existing_edge.weight, weight)
-                    continue
-
-                if rel_type == "PREREQUISITE" and _has_prereq_path(prereq_adj, tgt_node.id, src_node.id):
-                    warnings.append(f"Skipped PREREQUISITE cycle edge '{src_key}' -> '{tgt_key}'")
-                    continue
-
-                new_edge = ConceptEdge(
-                    subject_id=subject_id,
-                    source_node_id=src_node.id,
-                    target_node_id=tgt_node.id,
-                    relation_type=rel_type,
-                    weight=weight,
-                )
-                GraphRepository.add(new_edge)
-                edge_by_triplet[triplet] = new_edge
-                if rel_type == "PREREQUISITE":
-                    prereq_adj.setdefault(src_node.id, set()).add(tgt_node.id)
-                edges_created += 1
-
+            incoming = {node_by_key[key].id: raw for key, raw in raw_by_key.items()}
+            source_warnings, notes_changed, detached = sync_scan_sources(scan, list(node_by_key.values()), incoming, now, config)
+            warnings.extend(source_warnings)
+            # Legacy scans without Markdown may have summaries derived from the source notes.
+            if (previous_source[0] == "COMPLETED" and notes_changed and not (scan.extracted_markdown or "").strip()
+                    and not values.get("document_summary")):
+                scan.document_summary = None
+            if previous_source != (scan.status, scan.title, scan.extracted_markdown, scan.document_summary):
+                subject.invalidate_summary()
             GraphRepository.flush()
+            document_ids = GraphRepository.document_ids_by_node(subject_id)
 
-            all_nodes = list(node_by_key.values())
-            all_edges = list(edge_by_triplet.values())
+            active = {key: n for key, n in node_by_key.items() if not n.is_archived and n.id not in detached}
+            all_edges, edges_created = _sync_edges(scan, active, values.get("edges", []), warnings)
+            retire_detached_nodes(subject_id, list(node_by_key.values()), detached)
+            all_nodes = list(active.values())
             key_by_id = {n.id: n.canonical_key for n in all_nodes}
-
-            if values.get("recompute_layout", True) and config.get("AI_INTERNAL_API_KEY"):
-                layout_payload = {
-                    "nodes": [
-                        {
-                            "canonical_key": n.canonical_key,
-                            "pos_x": n.pos_x if (n.canonical_key in pre_existing_keys and (n.pos_x != 0.0 or n.pos_y != 0.0)) else None,
-                            "pos_y": n.pos_y if (n.canonical_key in pre_existing_keys and (n.pos_x != 0.0 or n.pos_y != 0.0)) else None,
-                            "pos_z": n.pos_z if (n.canonical_key in pre_existing_keys and (n.pos_x != 0.0 or n.pos_y != 0.0)) else None,
-                        }
-                        for n in all_nodes
-                    ],
-                    "edges": [
-                        {
-                            "source_canonical_key": key_by_id[e.source_node_id],
-                            "target_canonical_key": key_by_id[e.target_node_id],
-                            "relation_type": e.relation_type,
-                            "weight": e.weight,
-                        }
-                        for e in all_edges
-                    ],
-                }
-                try:
-                    layout_data = AiService.layout_graph(config, layout_payload)
-                    for item in (layout_data or {}).get("nodes", []):
-                        k = item.get("canonical_key")
-                        if k in node_by_key:
-                            node_by_key[k].pos_x = float(item["pos_x"])
-                            node_by_key[k].pos_y = float(item["pos_y"])
-                            if item.get("pos_z") is not None:
-                                node_by_key[k].pos_z = float(item["pos_z"])
-                except AiServiceError:
-                    warnings.append("AI layout service unavailable; preserved existing coordinates")
-
-            mastered_count = sum(1 for n in all_nodes if n.mastery_status == "MASTERED")
-            subject.coverage_percent = round(100 * mastered_count / len(all_nodes)) if all_nodes else 0
-            subject.updated_at = now
-
+            _refresh_graph(subject, all_nodes, all_edges, pre_existing_keys, config, warnings,
+                           recompute=bool(config.get("AI_INTERNAL_API_KEY")) and values.get("recompute_layout", True))
             db.session.commit()
         except SQLAlchemyError as exc:
             db.session.rollback()
             raise GraphServiceError("Could not commit knowledge graph", "DATABASE_UNAVAILABLE", 503) from exc
 
-        doc_count = sum(
-            scan.status == "COMPLETED" for scan in GraphRepository.list_scans_by_subject(subject_id)
-        )
+        doc_count = len(GraphRepository.list_scans_by_subject(subject_id))
         gap_count = sum(1 for n in all_nodes if n.mastery_status == "GAP")
         metrics = _compute_graph_metrics(all_nodes, all_edges)
         return {
@@ -391,7 +487,7 @@ class GraphService:
                 file_url=_safe_download_url(config, scan.storage_key),
                 include_markdown=True,
             ),
-            "nodes": [serialize_node(n, metrics.get(n.id)) for n in all_nodes],
+            "nodes": [serialize_node(n, metrics.get(n.id), document_ids.get(n.id)) for n in all_nodes],
             "edges": [serialize_edge(e, key_by_id) for e in all_edges],
             "stats": {
                 "nodes_created": nodes_created,

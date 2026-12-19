@@ -140,7 +140,7 @@ Script thực hiện các bước:
 .\exec.bat
 ```
 
-Script khởi động Docker, kiểm tra database và mở Flask trong một terminal riêng. Không cần cài lại thư viện hoặc activate venv thủ công.
+Nếu vừa kéo code có migration mới, [nâng cấp database đang dùng](#nâng-cấp-database-hiện-có) trước khi chạy `exec.bat`. Script khởi động Docker, kiểm tra database và mở Flask trong một terminal riêng. Không cần cài lại thư viện hoặc activate venv thủ công.
 
 Khi `requirements.txt` hoặc cấu hình Docker thay đổi, chạy lại `start.bat` để chuẩn bị môi trường. Script không ghi đè `.env` hiện có và không xóa Docker volumes.
 
@@ -205,32 +205,103 @@ Mở **Servers → LearnGraph PostgreSQL → Databases → learngraph_db → Sch
 | [users](docs/database/users.md) | Hồ sơ người dùng |
 | [subjects](docs/database/subjects.md) | Môn học |
 | [document_scans](docs/database/document_scans.md) | Tài liệu và nội dung trích xuất |
+| [document_concepts](docs/database/document_concepts.md) | Ghi chú và công thức gốc của từng tài liệu |
+| [document_edges](docs/database/document_edges.md) | Trọng số liên kết theo từng tài liệu |
+| [pending_storage_deletions](docs/database/pending_storage_deletions.md) | Hàng đợi xóa file R2 |
+| [flashcards](docs/database/flashcards.md) | Thẻ ôn tập và lịch ôn |
 | [concept_nodes](docs/database/concept_nodes.md) | Khái niệm và mức độ thông thạo |
 | [concept_edges](docs/database/concept_edges.md) | Quan hệ giữa các khái niệm |
 | [diagnostic_questions](docs/database/diagnostic_questions.md) | Câu hỏi chẩn đoán |
 | [quiz_attempts](docs/database/quiz_attempts.md) | Lịch sử trả lời và truy vết lỗi |
 | [study_sessions](docs/database/study_sessions.md) | Phiên học phục hồi |
 
-PostgreSQL tự chạy `docker/init/001_schema.sql` khi data volume được khởi tạo lần đầu. Những lần chạy sau giữ lại dữ liệu cũ. Các thời điểm tuyệt đối dùng `TIMESTAMPTZ` trong database và ISO 8601 UTC với ba chữ số milliseconds, hậu tố `Z`, trong API. Database hiện có cần chạy migration theo hướng dẫn dưới đây; không reset volume.
+### Chọn cách thiết lập PostgreSQL
+
+Hai cách cùng đưa database đến revision `0007_merge_scan_flashcards`. Chạy lệnh từ thư mục `LTUD-BE`.
+
+| Nhu cầu | Cách thực hiện |
+|---|---|
+| Tạo mới trên volume trống | Chạy `.\start.bat` khi setup lần đầu hoặc `docker compose up -d --wait postgres` nếu đã có `.env`. Docker tự chạy [schema tổng](docker/init/001_schema.sql). |
+| Tạo lại toàn bộ DB local | Dừng Flask và worker, sao lưu nếu cần, chạy `.\reset-db.bat` và xác nhận. **Thao tác này xóa toàn bộ dữ liệu PostgreSQL local**. File trên R2 không được dọn bởi script reset. |
+| Giữ dữ liệu trên volume hiện có | [Chạy migration](#nâng-cấp-database-hiện-có). Docker chỉ thực thi file khởi tạo khi volume trống. |
+
+Schema tổng tạo 16 bảng ứng dụng, khóa, ràng buộc, index và ghi phiên bản Alembic trong cùng giao dịch. Sau khi khởi tạo thành công, không cần chạy lại migration cũ hoặc `db stamp`. Xem [danh sách bảng](docs/database/README.md). Thời điểm tuyệt đối dùng `TIMESTAMPTZ` trong PostgreSQL và ISO 8601 UTC với ba chữ số milliseconds, hậu tố `Z` trong API.
+
+### Preview và xác nhận trong 24 giờ
+
+Xem đầy đủ các cột của [document_scans](docs/database/document_scans.md)
+và [pending_storage_deletions](docs/database/pending_storage_deletions.md).
+
+1. Gọi `POST /api/v1/subjects/{subject_id}/scans/presign-upload` rồi PUT file lên R2 theo URL và header được trả về.
+2. Gọi extract với `subject_id` và `scan_id`. Sau khi xử lý thành công, trạng thái chuyển từ `PROCESSING` sang `PREVIEW` và `expires_at` được đặt sau 24 giờ. Gọi lại cùng ID khi còn `PREVIEW` trả kết quả đã lưu và cấp URL mới, giữ nguyên hạn. Nếu scan đã chuyển sang `FAILED`, cả extract và commit đều trả HTTP 409 `SCAN_FAILED`. Quay lại bước 1 để lấy `scan_id` mới và tải lại file. Bản lỗi không chiếm suất chờ xác nhận.
+3. Dùng `GET /api/v1/subjects/{subject_id}/scans/previews` để liệt kê bản nháp và `GET /api/v1/subjects/{subject_id}/scans/{scan_id}/preview` để mở lại. Bản nháp chưa đóng góp vào đồ thị, tìm kiếm, số tài liệu hay tóm tắt môn.
+4. Gọi `POST /api/v1/subjects/{subject_id}/graph/commit` với `{"scan_id": 123}`. BE xác nhận dữ liệu đã lưu một lần. Submit lại trả 409. Payload đầy đủ chỉ còn dành cho dữ liệu cũ chưa có hạn hoặc thời điểm xác nhận.
+5. Để hủy, gọi `DELETE /api/v1/subjects/{subject_id}/scans/{scan_id}`. Để quét lại, hủy bản cũ rồi tạo lượt upload mới từ bước 1. Mỗi lần quét có `scan_id` riêng.
+
+Mỗi tài khoản có tối đa **5 bản quét chờ xác nhận** trên tất cả môn học. Khi đã đủ 5, `presign-upload` và hai API extract trả HTTP `409 PREVIEW_LIMIT_REACHED` cho lượt mới. Vẫn có thể mở lại, xác nhận hoặc hủy các bản đã có. Lượt đã được cấp URL trước khi đạt giới hạn vẫn phải qua kiểm tra khi extract.
+
+Bản `PENDING` chưa giữ chỗ. Khi bắt đầu extract, `PROCESSING` giữ một chỗ đến khi hoàn tất, thất bại, bị hủy hoặc hết hạn. Khi xác nhận, hủy hoặc hết hạn, chỗ trống có hiệu lực ngay, không cần chờ cleanup. Các bản có sẵn trước khi áp dụng giới hạn vẫn được giữ đến khi người dùng xử lý hoặc hết hạn.
+
+Để xem tất cả bản quét chờ xác nhận của tài khoản đang đăng nhập, gọi `GET /api/v1/scans/previews` với Bearer JWT. API trả `data.total` và `data.previews` trên tất cả môn học, chỉ gồm bản `PREVIEW` còn hạn. Danh sách sắp xếp theo `expires_at` giảm dần, sau đó theo `id` giảm dần. Mỗi bản có `subject_name` để hiển thị, `subject_id` và `id` để mở lại theo đường dẫn ở bước 3. Nếu không có bản nào, API trả `{"total": 0, "previews": []}` trong `data`.
+
+Các lượt cũ ở trạng thái `PROCESSING` chưa có `expires_at` chỉ lưu Markdown và bản tóm tắt nếu có. Có thể gọi lại extract với cùng `scan_id` khi còn hạn để tạo Preview đầy đủ. Với dữ liệu cũ chưa xác nhận, hạn được tính từ `created_at`.
+
+Khi hết hạn, mở lại hoặc xác nhận trả 410. Sau khi dọn, API trả 404. Hạn 24 giờ và thời điểm giải phóng chỗ trống độc lập với lịch dọn dữ liệu.
+
+`python run.py` khởi chạy worker chờ đến **00:00 hằng ngày theo giờ Việt Nam (UTC+7)**. Worker chỉ dọn các bản `PENDING`, `PROCESSING`, `FAILED` và `PREVIEW` đã hết hạn, chưa gắn với dữ liệu đồ thị. Bản `COMPLETED` và bản còn hạn được giữ nguyên. Nếu R2 gặp lỗi, các yêu cầu xóa chưa thành công được giữ trong hàng đợi để thử lại vào đợt dọn tiếp theo.
+
+Với WSGI ngoài, chạy riêng `python -m flask --app run:app scans-cleanup-worker` hoặc đặt lịch lúc 00:00 UTC+7 cho lệnh một lần `python -m flask --app run:app scans-cleanup`. Nếu server tắt lúc 00:00, các bản đã hết hạn vẫn bị chặn và sẽ được dọn vào kỳ tiếp theo. Có thể dùng lệnh một lần để dọn bù.
+
+### Tóm tắt tài liệu và môn học
+
+Các API dưới đây yêu cầu JWT của chủ môn học và dùng tiền tố `/api/v1`.
+
+| API | Hành vi |
+|---|---|
+| `POST /ai/documents/extract-graph` và `POST /ai/documents/extract-graph-pdf` | Trả thêm `data.document_summary` hoặc `null` kèm cảnh báo khi thiếu bản tóm tắt. |
+| `POST /subjects/{subject_id}/graph/commit` | Xác nhận bằng `scan_id`, giữ Markdown và Document Summary, xóa dữ liệu Preview và vô hiệu hóa cache tóm tắt môn. |
+| `GET /subjects/{subject_id}/scans/{scan_id}` | Trả thêm bản tóm tắt hiện có, không gọi AI. |
+| `GET /subjects/{subject_id}/scans/{scan_id}/summary` | Trả `data.document_summary` và `data.cached`. Tạo bổ sung từ Markdown hoặc ghi chú gốc của tài liệu đã lưu khi thiếu. |
+| `GET /subjects/{subject_id}/summary` | Trả `data.subject_summary`, `data.summary_updated_at` và `data.cached`. Tổng hợp theo yêu cầu từ tối đa 500 tài liệu đã hoàn tất. |
+
+Khi thêm, sửa, xóa nguồn hoặc đổi tên môn, lần đọc tiếp theo sẽ tạo lại bản tổng hợp. Nếu nguồn thay đổi trong lúc AI đang xử lý, API trả `409 SUMMARY_SOURCE_CHANGED`. Nếu chưa có tài liệu hoàn tất, API trả `422 NO_COMPLETED_DOCUMENTS`. Lỗi AI không làm mất đồ thị đã lưu.
+
+### Xóa và quét lại tài liệu
+
+Migration `0005_scan_removal` lưu [trọng số liên kết theo tài liệu](docs/database/document_edges.md), tên khái niệm theo nguồn và trạng thái ẩn.
+
+- `DELETE /api/v1/subjects/{subject_id}/scans/{scan_id}` loại bỏ các đóng góp của tài liệu, tính lại độ phủ, yêu cầu bố cục 3D mới và vô hiệu hóa bản tóm tắt môn. Nếu dịch vụ bố cục gặp lỗi, backend giữ tọa độ cũ.
+- Khi xóa tài liệu, backend dùng trọng số lớn nhất trong các nguồn còn lại.
+- Khi mất nguồn cuối, khái niệm chưa học bị xóa. Khái niệm có tiến độ, lịch sử làm bài, phiên học hoặc flashcard được ẩn và có thể khôi phục khi quét lại cùng khóa trong môn.
+- Dữ liệu trước migration không ghi trọng số theo nguồn. Khi không đủ căn cứ để gán cho một tài liệu, backend giữ trọng số cũ cho tới khi một trong hai đầu liên kết mất nguồn.
+
+### Nguồn kiến thức theo lần quét
+
+Migration `0003_document_concepts` sao chép liên kết cùng môn còn lưu trong `concept_nodes.document_id` và nội dung hiện có. Dữ liệu từng bị ghi đè cần được trích xuất lại từ bản gốc. Downgrade sẽ mất các liên kết và ghi chú riêng của từng tài liệu.
+
+Khi xác nhận, backend ghi các khái niệm và liên kết từ Preview. Kết quả đồ thị có `nodes[].document_ids` và chi tiết lần quét có `concepts[]`. Khi nhiều nguồn có ghi chú khác nhau, backend gọi API nội bộ `merge-concept-summaries` và giữ các đoạn riêng biệt nếu dịch vụ gặp lỗi.
 
 ### Nâng cấp database hiện có
 
-Sao lưu bằng `pg_dump` vào vị trí riêng do chủ database quản lý và kiểm tra bản sao trước khi nâng cấp:
+Dừng Flask và worker đang ghi dữ liệu, kiểm tra `DATABASE_URL` trong `.env` và sao lưu đúng database trước khi nâng cấp. Các lệnh sau dùng PostgreSQL trong Docker Compose của dự án.
 
 ```powershell
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/learngraph-before-timestamptz.dump'
-docker compose cp postgres:/tmp/learngraph-before-timestamptz.dump ..\learngraph-before-timestamptz.dump
+docker compose up -d --wait postgres
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/learngraph-before-upgrade.dump'
+docker compose cp postgres:/tmp/learngraph-before-upgrade.dump ..\learngraph-before-upgrade.dump
+.\.venv\Scripts\python.exe -m flask --app run:app db current
 ```
 
-Dừng các process Flask ghi dữ liệu trong lúc nâng cấp. Xác nhận `docker/verify.sql`, danh sách bảng và kiểu cột hiện tại khớp baseline. Migration `0002_timestamptz` kiểm tra giá trị milliseconds ngoài khoảng năm 0001–9999 và sẽ dừng nếu phát hiện dữ liệu bất thường.
+Kiểm tra bản sao lưu và revision hiện tại. Với database đã có revision, giữ nguyên volume và chạy hai lệnh sau.
 
 ```powershell
-# Từ thư mục repository; kiểm tra DATABASE_URL trỏ đúng database cần nâng cấp.
-.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline
 .\.venv\Scripts\python.exe -m flask --app run:app db upgrade
+.\.venv\Scripts\python.exe -m flask --app run:app db current
 ```
 
-Chỉ `stamp` sau khi xác minh schema và lịch sử migration; lệnh này ghi nhận baseline chứ không chuyển dữ liệu. Với database mới tạo từ `001_schema.sql`, hai lệnh tương tự đánh dấu baseline và revision nâng cấp sẽ xác nhận các cột đã là `TIMESTAMPTZ`. Nếu cần rollback và chưa có thay đổi dữ liệu sau nâng cấp, dùng `flask --app run:app db downgrade 0001_baseline` sau khi backup và kiểm tra tính tương thích của client cũ. Downgrade đổi timestamp về BIGINT milliseconds. Ưu tiên phục hồi từ bản backup đã kiểm tra nếu cần rollback cả dữ liệu/ứng dụng.
+Kết quả mong đợi là `0007_merge_scan_flashcards (head) (mergepoint)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews`. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
+
+Nếu `db current` không có kết quả với DB cũ, kiểm tra đúng database, backup và lịch sử schema trước khi tiếp tục. Chỉ với DB cũ chưa dùng Alembic đã xác minh khớp baseline `0001_baseline`, chạy `.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline` một lần rồi nâng cấp. Không stamp lại DB có revision. Bản nâng cấp từ hệ thống cũ giữ lại cột `image_path` nếu có. Một số migration chặn downgrade để bảo vệ dữ liệu, nên dùng bản sao lưu đã kiểm tra khi cần phục hồi.
 
 ## 10. Chạy thủ công và kiểm thử
 

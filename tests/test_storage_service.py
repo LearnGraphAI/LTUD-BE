@@ -81,3 +81,10 @@ def test_delete_objects_filters_empty_and_calls_s3():
         Bucket="learngraph-test",
         Delete={"Objects": [{"Key": "users/u1/a.png"}, {"Key": "users/u1/b.pdf"}], "Quiet": True},
     )
+
+
+def test_delete_objects_returns_only_failed_keys_on_partial_success():
+    with patch.object(StorageService, "_client") as client:
+        client.return_value.delete_objects.return_value = {"Errors": [{"Key": "b", "Code": "AccessDenied"}]}
+        assert StorageService.delete_objects(R2_TEST_CONFIG, ["a", "b"]) == {"b"}
+    assert StorageService.delete_objects({}, ["a", "b"]) == {"a", "b"}

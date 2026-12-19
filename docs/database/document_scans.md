@@ -6,12 +6,38 @@
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DocumentScan`).
 - Migration revisions: `0002_timestamptz` and `0003_graph_upload_columns` (after reviewed `0001_baseline` stamp).
+- Revision `0006_scan_previews` adds staged extraction data, expiry and confirmation time.
+- Migration revision: `0004_summaries` adds document_summary after `0003_document_concepts`.
 
 ## Purpose and invariants
 
 Stores scanned material metadata, Cloudflare R2 object key (`storage_key`), and extracted Markdown/LaTeX (`extracted_markdown`). Raw image/PDF bytes are stored in a private Cloudflare R2 bucket, not in PostgreSQL or Android-local paths; short-lived presigned URLs are generated dynamically by Flask.
 
 Migration `0003_graph_upload_columns` retains the old `image_path` column on existing databases, makes it nullable for new scans, and copies its value into `storage_key` for legacy rows. Legacy local paths may not identify R2 objects; those documents need re-uploading for a working temporary file URL.
+
+The optional document_summary stores overview, key_points, important_formulas (name and latex)
+and key_takeaways per scan. A missing summary can be generated from extracted_markdown or the
+scan's original [document_concepts](document_concepts.md) notes. Only COMPLETED scans contribute
+to [subject summaries](subjects.md).
+
+PENDING reserves an upload. PROCESSING claims the scan for OCR. FAILED is terminal.
+Extraction and commit return HTTP 409 with `SCAN_FAILED`. Start a fresh upload with a new scan ID.
+PREVIEW stores nodes, edges, warnings and OCR diagnostics in preview_data.
+
+Each owner can hold up to five unexpired previews across subjects. Admission serializes on
+the owner's users row before starting extraction. PROCESSING reserves a slot while OCR runs.
+Each extraction creates an independent preview. Confirming or canceling a scan releases
+its slot. PENDING, FAILED and expired scans do not consume slots.
+
+Signed URLs are generated on read. The 24-hour deadline starts at successful extraction and
+does not slide on read. Confirmation atomically sets COMPLETED and confirmed_at, clears
+preview_data and expires_at, and merges the source graph. Older completed rows have no known
+confirmation time. Unexpired PROCESSING scans from the older pipeline can be extracted
+again with their existing storage key because the original graph was never stored.
+Legacy unfinished rows without a deadline expire 24 hours after creation.
+
+Deleting a draft, a document or a subject enqueues the R2 key in
+[pending_storage_deletions](pending_storage_deletions.md) in the same transaction.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -25,7 +51,11 @@ CREATE TABLE document_scans (
     file_size_bytes BIGINT,
     original_filename TEXT,
     extracted_markdown TEXT,
-    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')),
+    document_summary JSONB,
+    preview_data JSONB,
+    expires_at TIMESTAMPTZ,
+    confirmed_at TIMESTAMPTZ,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'PREVIEW', 'COMPLETED', 'FAILED')),
     created_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
 );
@@ -42,10 +72,13 @@ CREATE TABLE document_scans (
 | Related table | Source column | Target column | Cardinality (source to target) | On delete | On update |
 |---|---|---|---|---|---|
 | [concept_nodes](concept_nodes.md) | `document_id` | `id` | N:1 (optional) | SET NULL | NO ACTION |
+| [document_concepts](document_concepts.md) | `document_id` | `id` | N:1 | CASCADE | NO ACTION |
+| [document_edges](document_edges.md) | `document_id` | `id` | N:1 | CASCADE | NO ACTION |
 
 ## Indexes
 
 ```sql
+CREATE INDEX idx_scans_expiry ON document_scans(expires_at);
 CREATE INDEX idx_scans_subject ON document_scans(subject_id);
 ```
 

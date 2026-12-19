@@ -6,10 +6,19 @@
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`ConceptNode`).
 - Migration revisions: `0002_timestamptz` and `0003_graph_upload_columns` (after reviewed `0001_baseline` stamp).
+- Migration revision: `0005_scan_removal` adds is_archived.
 
 ## Purpose and invariants
 
-Stores concepts and mastery state. Ensure document_id, if present, belongs to the same subject. canonical_key is unique within a subject.
+Stores concepts and mastery state. The unique key is (subject_id, canonical_key). Since
+`0003_document_concepts`, document_id is the primary available source for older clients.
+Read all linked scans through [document_concepts](document_concepts.md). The summary
+combines source notes and formula_latex holds the first non-empty source formula.
+When the final source disappears, remove incident edges and delete unstudied nodes. Archive
+nodes with mastery or review state, quiz attempts (including root causes), study session
+references or linked flashcards. Archived nodes retain history but are excluded from active
+graphs, coverage, gap counts, search, weak concepts, due reviews and extraction context.
+Reintroducing the same key in this subject reuses its ID and refreshes the content.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -19,6 +28,7 @@ CREATE TABLE concept_nodes (
     subject_id BIGINT NOT NULL,
     document_id BIGINT,
     canonical_key TEXT NOT NULL,
+    is_archived BOOLEAN NOT NULL DEFAULT FALSE,
     title TEXT NOT NULL,
     summary TEXT NOT NULL,
     formula_latex TEXT,
@@ -49,6 +59,7 @@ CREATE TABLE concept_nodes (
 | Related table | Source column | Target column | Cardinality (source to target) | On delete | On update |
 |---|---|---|---|---|---|
 | [concept_edges](concept_edges.md) | `source_node_id` | `id` | N:1 | CASCADE | NO ACTION |
+| [document_concepts](document_concepts.md) | `node_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [concept_edges](concept_edges.md) | `target_node_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [diagnostic_questions](diagnostic_questions.md) | `node_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [quiz_attempts](quiz_attempts.md) | `node_id` | `id` | N:1 | CASCADE | NO ACTION |

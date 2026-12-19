@@ -66,7 +66,7 @@ class AnalyticsRepository:
 
     @staticmethod
     def concept_nodes_for_user(user_id: str, subject_id: int | None = None) -> list[ConceptNode]:
-        filters = [Subject.user_id == user_id]
+        filters = [Subject.user_id == user_id, ConceptNode.is_archived.is_(False)]
         if subject_id is not None:
             filters.append(Subject.id == subject_id)
         return list(
@@ -93,6 +93,7 @@ class AnalyticsRepository:
 
         filters = [
             Subject.user_id == user_id,
+            ConceptNode.is_archived.is_(False),
             or_(
                 func.coalesce(attempt_stats.c.incorrect_attempts, 0) > 0,
                 ConceptNode.mastery_status.in_(("GAP", "FRAGILE")),
@@ -202,6 +203,7 @@ class AnalyticsRepository:
             .join(Subject, ConceptNode.subject_id == Subject.id)
             .where(
                 Subject.user_id == user_id,
+                ConceptNode.is_archived.is_(False),
                 or_(
                     ConceptNode.title.ilike(pattern, escape="\\"),
                     ConceptNode.summary.ilike(pattern, escape="\\"),
