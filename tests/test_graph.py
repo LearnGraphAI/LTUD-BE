@@ -7,7 +7,7 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from app.extensions import db
 from app.models.auth import AuthSession
-from app.models.learning import ConceptNode, DocumentScan
+from app.models.learning import ConceptNode, DocumentConcept, DocumentScan
 from app.models.user import User
 from app.services.ai_service import AiServiceError
 from app.utils.datetime_utils import utc_now
@@ -33,8 +33,11 @@ def client():
         log_startup=False,
     )
     with app.app_context():
+        db.session.connection().exec_driver_sql("PRAGMA foreign_keys=ON")
         db.create_all()
-        yield app.test_client()
+        with patch("app.services.ai_service.AiService.merge_summaries", side_effect=AiServiceError("offline")), \
+                patch("app.services.ai_service.AiService.layout_graph", side_effect=AiServiceError("offline")):
+            yield app.test_client()
         db.session.remove()
         db.drop_all()
 
@@ -58,13 +61,23 @@ def _create_user_headers(app, user_id: str, email: str):
             auth_version=1,
             expires_at=ts + timedelta(minutes=10),
         )
-        db.session.add_all([user, session])
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(session)
         db.session.commit()
         token = create_access_token(
             identity=user.id,
             additional_claims={"sid": session.id, "av": 1},
         )
         return {"Authorization": f"Bearer {token}"}
+
+
+def _legacy_scan(client, headers, subject_id, *args, **kwargs):
+    """Simulate pre-preview uploads for the legacy full graph snapshot tests."""
+    data = _presign_scan(client, headers, subject_id, *args, **kwargs)
+    db.session.get(DocumentScan, data["scan_id"]).expires_at = None
+    db.session.commit()
+    return data
 
 
 def _presign_scan(client, headers, subject_id, title="Slide 1", mime_type="image/png", size=1024):
@@ -96,7 +109,7 @@ def test_graph_endpoints_require_jwt_and_enforce_ownership(client):
     headers_a = _create_user_headers(client.application, "ga", "ga@example.com")
     headers_b = _create_user_headers(client.application, "gb", "gb@example.com")
     subject = client.post("/api/v1/subjects", headers=headers_a, json={"name": "ML"}).get_json()["data"]
-    scan_data = _presign_scan(client, headers_a, subject["id"])
+    scan_data = _legacy_scan(client, headers_a, subject["id"])
 
     assert client.get(f"/api/v1/subjects/{subject['id']}/graph", headers=headers_b).status_code == 403
     assert client.get(f"/api/v1/subjects/{subject['id']}/scans/{scan_data['scan_id']}", headers=headers_b).status_code == 403
@@ -119,8 +132,8 @@ def test_commit_and_merge_preserves_mastery_and_enforces_dag(client):
     subject = client.post("/api/v1/subjects", headers=headers, json={"name": "Machine Learning"}).get_json()["data"]
     sid = subject["id"]
 
-    scan1 = _presign_scan(client, headers, sid, title="Stacking.png")
-    scan2 = _presign_scan(client, headers, sid, title="Boosting.png")
+    scan1 = _legacy_scan(client, headers, sid, title="Stacking.png")
+    scan2 = _legacy_scan(client, headers, sid, title="Boosting.png")
 
     layout_resp_1 = {
         "nodes": [
@@ -212,6 +225,9 @@ def test_commit_and_merge_preserves_mastery_and_enforces_dag(client):
     d2_nodes = {n["canonical_key"]: n for n in d2["nodes"]}
     assert d2_nodes["ensemble_learning"]["id"] == ens_id
     assert d2_nodes["ensemble_learning"]["document_id"] == ens_doc_id
+    assert d2_nodes["ensemble_learning"]["document_ids"] == [scan1["scan_id"], scan2["scan_id"]]
+    assert d2_nodes["ensemble_learning"]["summary"] == "Combine models.\n\nUpdated summary."
+    assert any("kept distinct source notes" in w for w in d2["warnings"])
     assert d2_nodes["ensemble_learning"]["mastery_status"] == "MASTERED"
     assert d2_nodes["ensemble_learning"]["mastery_score"] == 92
     assert d2["subject"]["coverage_percent"] == 33
@@ -234,6 +250,8 @@ def test_commit_and_merge_preserves_mastery_and_enforces_dag(client):
     assert detail_res.status_code == 200
     detail = detail_res.get_json()["data"]
     assert detail["extracted_markdown"] == "# Stacking"
+    source = next(s for s in detail["concepts"] if s["node_id"] == ens_id)
+    assert source["source_summary"] == "Combine models."
     assert detail["file_url"] == "https://acct.r2.cloudflarestorage.com/detail"
 
     # Verify DELETE /subjects/<id>/scans/<scan_id> removes DB row and calls R2 delete
@@ -244,6 +262,11 @@ def test_commit_and_merge_preserves_mastery_and_enforces_dag(client):
     assert scan1["storage_key"] in mock_del_scan.call_args.args[1]
     with client.application.app_context():
         assert db.session.get(DocumentScan, scan1["scan_id"]) is None
+        node = db.session.get(ConceptNode, ens_id)
+        assert node.document_id == scan2["scan_id"]
+        assert node.summary == "Updated summary."
+        assert node.mastery_score == 92
+        assert DocumentConcept.query.filter_by(document_id=scan1["scan_id"]).count() == 0
 
     # Verify DELETE /subjects/<id> cleans up remaining R2 scan objects
     with patch("app.services.storage_service.StorageService.delete_objects") as mock_del_subj:
@@ -253,14 +276,96 @@ def test_commit_and_merge_preserves_mastery_and_enforces_dag(client):
     assert scan2["storage_key"] in mock_del_subj.call_args.args[1]
 
 
+def test_source_snapshots_retries_and_reanalysis(client):
+    headers = _create_user_headers(client.application, "sources", "sources@example.com")
+    sid = client.post("/api/v1/subjects", headers=headers, json={"name": "Graphs"}).json["data"]["id"]
+    first, second, third = [_legacy_scan(client, headers, sid, title=str(i))["scan_id"] for i in range(3)]
+    url = f"/api/v1/subjects/{sid}"
+
+    def save(scan_id, summary, formula=None, key="Đồ thị"):
+        response = client.post(f"{url}/graph/commit", headers=headers, json={
+            "scan_id": scan_id, "recompute_layout": False,
+            "nodes": [{"canonical_key": key, "title": key, "summary": summary, "formula_latex": formula}],
+        })
+        assert response.status_code == 200
+        return response.json["data"]["nodes"][0]
+
+    with patch("app.services.ai_service.AiService.merge_summaries") as merge, \
+            patch("app.services.storage_service.StorageService.generate_presigned_download_url", return_value="signed"):
+        merge.return_value = {"concepts": [{"canonical_key": "do_thi", "summary": "Vertices and edges."}]}
+        assert save(first, "Vertices", "V")["document_ids"] == [first]
+        merge.assert_not_called()
+        node = save(second, "Edges", "E", "do_thi")
+        assert node["summary"] == "Vertices and edges."
+        assert node["document_ids"] == [first, second]
+        assert node["formula_latex"] == "V"
+        assert save(second, "Edges", "E", "do_thi") == node
+        merge.assert_called_once()
+        assert merge.call_args.args[1]["concepts"] == [{"canonical_key": "do_thi", "summaries": ["Vertices", "Edges"]}]
+        detail = client.get(f"{url}/scans/{second}", headers=headers).json["data"]["concepts"]
+        assert len(detail) == 1 and detail[0]["source_formula_latex"] == "E"
+        assert detail[0]["source_summary"] == "Edges"
+        assert DocumentConcept.query.count() == 2
+
+        merge.return_value = {"concepts": [{"canonical_key": "wrong", "summary": "Unrelated"}]}
+        assert save(third, "Weights")["summary"] == "Vertices\n\nEdges\n\nWeights"
+        assert merge.call_args.args[1]["concepts"][0]["summaries"] == ["Vertices", "Edges", "Weights"]
+        assert save(second, "Arcs", "A")["summary"] == "Vertices\n\nArcs\n\nWeights"
+        assert DocumentConcept.query.count() == 3
+        assert save(third, "Stack", key="stack")["document_ids"] == [first, second]
+        assert client.get(f"{url}/graph", headers=headers).json["data"]["nodes"][0]["summary"] == "Vertices\n\nArcs"
+        with patch("app.services.storage_service.StorageService.delete_objects"):
+            assert client.delete(f"{url}/scans/{first}", headers=headers).status_code == 200
+            remaining = client.get(f"{url}/graph", headers=headers).json["data"]["nodes"][0]
+            assert remaining["formula_latex"] == "A" and remaining["summary"] == "Arcs"
+            assert client.delete(f"{url}/scans/{second}", headers=headers).status_code == 200
+            remaining_nodes = client.get(f"{url}/graph", headers=headers).json["data"]["nodes"]
+            assert [n["canonical_key"] for n in remaining_nodes] == ["stack"]
+            assert db.session.get(ConceptNode, node["id"]) is None
+
+
+def test_identical_and_duplicate_notes_keep_each_scan_without_ai(client):
+    headers = _create_user_headers(client.application, "dup", "dup@example.com")
+    sid = client.post("/api/v1/subjects", headers=headers, json={"name": "Graphs"}).json["data"]["id"]
+    first, second = [_legacy_scan(client, headers, sid)["scan_id"] for _ in range(2)]
+    notes = [{"canonical_key": key, "title": "Đồ thị", "summary": text}
+             for key, text in [("Đồ thị", "A"), ("do_thi", "B"), ("do_thi", "A")]]
+    with patch("app.services.ai_service.AiService.merge_summaries") as merge:
+        for scan_id in (first, second):
+            response = client.post(f"/api/v1/subjects/{sid}/graph/commit", headers=headers, json={
+                "scan_id": scan_id, "recompute_layout": False, "nodes": notes,
+            })
+            assert response.status_code == 200
+        merge.assert_not_called()
+        nodes = response.json["data"]["nodes"]
+        assert len(nodes) == 1 and nodes[0]["summary"] == "A\n\nB"
+        assert nodes[0]["document_ids"] == [first, second]
+
+
+def test_source_commit_rollback_and_subject_isolation(client):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    headers = _create_user_headers(client.application, "txn", "txn@example.com")
+    a, b = [client.post("/api/v1/subjects", headers=headers, json={"name": name}).json["data"]["id"]
+            for name in ("A", "B")]
+    scan_id = _legacy_scan(client, headers, a)["scan_id"]
+    payload = {"scan_id": scan_id, "recompute_layout": False,
+               "nodes": [{"canonical_key": "graph", "title": "Graph", "summary": "Notes"}]}
+    assert client.post(f"/api/v1/subjects/{b}/graph/commit", headers=headers, json=payload).status_code == 404
+    with patch.object(db.session, "commit", side_effect=SQLAlchemyError("failure")):
+        assert client.post(f"/api/v1/subjects/{a}/graph/commit", headers=headers, json=payload).status_code == 503
+    assert DocumentConcept.query.count() == ConceptNode.query.count() == 0
+    assert db.session.get(DocumentScan, scan_id).status == "PENDING"
+
+
 def test_ai_extract_graph_auto_loads_subject_existing_nodes(client):
     headers_a = _create_user_headers(client.application, "ctx-a", "ctxa@example.com")
     headers_b = _create_user_headers(client.application, "ctx-b", "ctxb@example.com")
     subject = client.post("/api/v1/subjects", headers=headers_a, json={"name": "Machine Learning"}).get_json()["data"]
     sid = subject["id"]
 
-    scan1 = _presign_scan(client, headers_a, sid, title="Slide 1")
-    scan2 = _presign_scan(client, headers_a, sid, title="Slide 2")
+    scan1 = _legacy_scan(client, headers_a, sid, title="Slide 1")
+    scan2 = _legacy_scan(client, headers_a, sid, title="Slide 2")
 
     client.post(
         f"/api/v1/subjects/{sid}/graph/commit",
@@ -281,7 +386,7 @@ def test_ai_extract_graph_auto_loads_subject_existing_nodes(client):
 
     with patch("app.services.storage_service.StorageService.head_object", return_value={"content_length": 1024, "content_type": "image/png"}), \
          patch("app.services.storage_service.StorageService.generate_presigned_download_url", return_value="https://acct.r2.cloudflarestorage.com/slide2"), \
-         patch("app.controllers.ai_controller.AiService.extract_graph", return_value={"nodes": [], "edges": []}) as mock_extract:
+         patch("app.controllers.ai_controller.AiService.extract_graph", return_value={"nodes": [{"title": "X", "summary": "Text", "canonical_key": "x"}], "edges": []}) as mock_extract:
         ok_res = client.post(
             "/api/v1/ai/documents/extract-graph",
             headers=headers_a,
@@ -338,8 +443,8 @@ def test_commit_warm_start_sends_old_positions_and_null_for_new_nodes(client):
     subject = client.post("/api/v1/subjects", headers=headers, json={"name": "Machine Learning"}).get_json()["data"]
     sid = subject["id"]
 
-    scan1 = _presign_scan(client, headers, sid, title="Slide 1")
-    scan2 = _presign_scan(client, headers, sid, title="Slide 2")
+    scan1 = _legacy_scan(client, headers, sid, title="Slide 1")
+    scan2 = _legacy_scan(client, headers, sid, title="Slide 2")
 
     captured_payloads = []
 

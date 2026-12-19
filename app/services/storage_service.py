@@ -133,19 +133,28 @@ class StorageService:
         }
 
     @classmethod
-    def delete_objects(cls, config: dict, object_keys: list[str]) -> None:
+    def delete_objects(cls, config: dict, object_keys: list[str]) -> set[str]:
+        """Return keys that still need deletion, including partial S3 failures."""
         keys = [k for k in object_keys if k and k != "pending"]
         if not keys or not cls.is_configured(config):
-            return
+            return set(keys)
+        failed = set()
 
         client = cls._client(config)
         bucket = str(config["R2_BUCKET_NAME"]).strip()
         for idx in range(0, len(keys), 1000):
             chunk = keys[idx : idx + 1000]
             try:
-                client.delete_objects(
+                result = client.delete_objects(
                     Bucket=bucket,
                     Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True},
                 )
+                for error in result.get("Errors", []):
+                    if error.get("Key") not in chunk:
+                        failed.update(chunk)
+                    else:
+                        failed.add(error["Key"])
             except (ClientError, BotoCoreError) as exc:
-                logger.warning("Best-effort R2 delete_objects failed: %s", type(exc).__name__)
+                logger.warning("R2 delete_objects failed: %s", type(exc).__name__)
+                failed.update(chunk)
+        return failed

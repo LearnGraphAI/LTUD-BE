@@ -34,12 +34,13 @@ def extract_graph():
                   canonical_key: {type: string}
                   title: {type: string}
     responses:
-      200: {description: Knowledge graph extracted, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: Preview valid for 24 hours with optional document summary, schema: {$ref: '#/definitions/ExtractionEnvelope'}}
       400: {description: INVALID_REQUEST, EMPTY_FILE, or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
-      409: {description: SCAN_FAILED, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_FAILED or PREVIEW_LIMIT_REACHED (five per account) or SCAN_STATE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
+      410: {description: SCAN_EXPIRED}
       413: {description: IMAGE_TOO_LARGE or FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
@@ -79,12 +80,13 @@ def extract_graph_pdf():
                   canonical_key: {type: string}
                   title: {type: string}
     responses:
-      200: {description: PDF knowledge graph extracted, schema: {$ref: '#/definitions/Envelope'}}
+      200: {description: PDF preview valid for 24 hours with optional document summary, schema: {$ref: '#/definitions/ExtractionEnvelope'}}
       400: {description: INVALID_REQUEST, EMPTY_FILE, or FILE_NOT_UPLOADED, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
-      409: {description: SCAN_FAILED, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_FAILED or PREVIEW_LIMIT_REACHED (five per account) or SCAN_STATE_CHANGED, schema: {$ref: '#/definitions/Envelope'}}
+      410: {description: SCAN_EXPIRED}
       413: {description: FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}

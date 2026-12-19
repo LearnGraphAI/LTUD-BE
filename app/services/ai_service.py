@@ -83,6 +83,21 @@ class AiService:
         return cls._post_json(config, "/internal/v1/extract-graph-pdf", payload, timeout)
 
     @classmethod
+    def summarize_document(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/summarize-document", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
+    def summarize_subject(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/summarize-subject", payload,
+                              int(config.get("AI_PDF_TIMEOUT_SECONDS", 180)))
+
+    @classmethod
+    def merge_summaries(cls, config: dict, payload: dict) -> dict:
+        timeout = min(int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)), 20)
+        return cls._post_json(config, "/internal/v1/merge-concept-summaries", payload, timeout)
+
+    @classmethod
     def layout_graph(cls, config, payload):
         timeout = min(int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)), 30)
         return cls._post_json(config, "/internal/v1/layout-graph", payload, timeout)

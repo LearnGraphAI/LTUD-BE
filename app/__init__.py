@@ -125,17 +125,14 @@ def create_app(config_override=None, log_startup=True):
 
     @app.cli.command("scans-cleanup")
     def scans_cleanup():
-        """Remove stale PENDING/PROCESSING/FAILED document_scans older than 24 hours and delete their R2 objects."""
-        from app.repositories.graph_repository import GraphRepository
-        from app.services.storage_service import StorageService
-        from app.utils.datetime_utils import utc_now
+        """Remove expired drafts and retry pending storage deletions."""
+        from app.services.scan_cleanup import cleanup_scans
+        cleanup_scans(app.config)
 
-        cutoff = utc_now() - timedelta(hours=24)
-        stale_scans = GraphRepository.list_stale_unfinished_scans(cutoff)
-        keys = [s.storage_key for s in stale_scans if s.storage_key]
-        for scan in stale_scans:
-            GraphRepository.delete_scan(scan)
-        db.session.commit()
-        StorageService.delete_objects(app.config, keys)
+    @app.cli.command("scans-cleanup-worker")
+    def scans_cleanup_worker():
+        """Clean up expired scans daily at 00:00 Vietnam time (UTC+7)."""
+        from app.services.scan_cleanup import cleanup_worker
+        cleanup_worker(app)
 
     return app

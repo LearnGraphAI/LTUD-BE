@@ -25,6 +25,11 @@ if os.getenv("WERKZEUG_RUN_MAIN") != "true":
 
 if __name__ == "__main__":
 
+    if not DEBUG or os.getenv("WERKZEUG_RUN_MAIN") == "true":
+        from threading import Thread
+        from app.services.scan_cleanup import cleanup_worker
+        Thread(target=cleanup_worker, args=(app,), name="scan-cleanup", daemon=True).start()
+
     app.run(
         host=HOST,
         port=PORT,

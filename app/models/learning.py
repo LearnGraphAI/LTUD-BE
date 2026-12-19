@@ -6,6 +6,7 @@ from app.utils.datetime_utils import utc_now
 
 BIGINT_ID = db.BigInteger().with_variant(db.Integer, "sqlite")
 JSON_VARIANT = JSONB().with_variant(db.JSON(), "sqlite")
+SUMMARY_JSON = JSONB(none_as_null=True).with_variant(db.JSON(none_as_null=True), "sqlite")
 
 
 class Subject(db.Model):
@@ -22,14 +23,23 @@ class Subject(db.Model):
     description = db.Column(db.Text, nullable=True)
     color_hex = db.Column(db.Text, nullable=False, default="#4F46E5", server_default="#4F46E5")
     coverage_percent = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    subject_summary = db.Column(SUMMARY_JSON, nullable=True)
+    summary_updated_at = db.Column(TIMESTAMP, nullable=True)
+    summary_dirty = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     created_at = db.Column(TIMESTAMP, nullable=False)
     updated_at = db.Column(TIMESTAMP, nullable=False, onupdate=utc_now)
+
+    def invalidate_summary(self) -> None:
+        self.summary_dirty = True
+        self.subject_summary = None
+        self.summary_updated_at = None
 
 
 class DocumentScan(db.Model):
     __tablename__ = "document_scans"
     __table_args__ = (
-        db.CheckConstraint("status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')", name="document_scans_status_check"),
+        db.CheckConstraint("status IN ('PENDING', 'PROCESSING', 'PREVIEW', 'COMPLETED', 'FAILED')", name="document_scans_status_check"),
+        db.Index("idx_scans_expiry", "expires_at"),
         db.Index("idx_scans_subject", "subject_id"),
     )
 
@@ -41,8 +51,22 @@ class DocumentScan(db.Model):
     file_size_bytes = db.Column(db.BigInteger, nullable=True)
     original_filename = db.Column(db.Text, nullable=True)
     extracted_markdown = db.Column(db.Text, nullable=True)
+    preview_data = db.Column(SUMMARY_JSON, nullable=True)
+    expires_at = db.Column(TIMESTAMP, nullable=True)
+    confirmed_at = db.Column(TIMESTAMP, nullable=True)
+    document_summary = db.Column(SUMMARY_JSON, nullable=True)
     status = db.Column(db.Text, nullable=False, default="PENDING", server_default="PENDING")
     created_at = db.Column(TIMESTAMP, nullable=False)
+
+
+class PendingStorageDeletion(db.Model):
+    __tablename__ = "pending_storage_deletions"
+    __table_args__ = (db.Index("idx_storage_deletions_due", "next_attempt_at"),)
+
+    storage_key = db.Column(db.Text, primary_key=True)
+    created_at = db.Column(TIMESTAMP, nullable=False, default=utc_now)
+    attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    next_attempt_at = db.Column(TIMESTAMP, nullable=False, default=utc_now)
 
 
 class ConceptNode(db.Model):
@@ -59,6 +83,7 @@ class ConceptNode(db.Model):
     subject_id = db.Column(BIGINT_ID, db.ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
     document_id = db.Column(BIGINT_ID, db.ForeignKey("document_scans.id", ondelete="SET NULL"), nullable=True)
     canonical_key = db.Column(db.Text, nullable=False)
+    is_archived = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     title = db.Column(db.Text, nullable=False)
     summary = db.Column(db.Text, nullable=False)
     formula_latex = db.Column(db.Text, nullable=True)
@@ -70,6 +95,18 @@ class ConceptNode(db.Model):
     last_reviewed_at = db.Column(TIMESTAMP, nullable=True)
     next_review_at = db.Column(TIMESTAMP, nullable=True)
     created_at = db.Column(TIMESTAMP, nullable=False)
+
+
+class DocumentConcept(db.Model):
+    __tablename__ = "document_concepts"
+    __table_args__ = (db.Index("idx_document_concepts_node", "node_id"),)
+
+    document_id = db.Column(BIGINT_ID, db.ForeignKey("document_scans.id", ondelete="CASCADE"), primary_key=True)
+    node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), primary_key=True)
+    source_summary = db.Column(db.Text, nullable=False)
+    source_title = db.Column(db.Text, nullable=True)
+    source_formula_latex = db.Column(db.Text, nullable=True)
+    created_at = db.Column(TIMESTAMP, nullable=False, default=utc_now)
 
 
 class ConceptEdge(db.Model):
@@ -88,6 +125,22 @@ class ConceptEdge(db.Model):
     target_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
     relation_type = db.Column(db.Text, nullable=False, default="PREREQUISITE", server_default="PREREQUISITE")
     weight = db.Column(db.Float, nullable=False, default=1.0, server_default="1.0")
+    legacy_weight = db.Column(db.Float, nullable=True)
+
+
+class DocumentEdge(db.Model):
+    __tablename__ = "document_edges"
+    __table_args__ = (
+        db.Index("idx_document_edges_edge", "edge_id"),
+        db.CheckConstraint("source_weight BETWEEN 0 AND 1", name="document_edges_source_weight_check"),
+    )
+
+    document_id = db.Column(BIGINT_ID, db.ForeignKey("document_scans.id", ondelete="CASCADE"), primary_key=True)
+    edge_id = db.Column(BIGINT_ID, db.ForeignKey("concept_edges.id", ondelete="CASCADE"), primary_key=True)
+    source_weight = db.Column(db.Float, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False, default=utc_now)
+
+
 class DiagnosticQuestion(db.Model):
     __tablename__ = "diagnostic_questions"
     __table_args__ = (

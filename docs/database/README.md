@@ -1,12 +1,17 @@
 # PostgreSQL Schema Registry
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
-- Baseline: `docker/init/001_schema.sql`; eight learning tables, four authentication tables and flashcards.
-- Migration history: reviewed baseline `0001_baseline`, `0002_timestamptz` for absolute timestamps, `0003_graph_upload_columns` for existing databases with the older scan/graph schema, then `0004_flashcards_table` for databases created before flashcards were added to the initialization SQL. Stamp only a verified existing baseline.
+- Fresh database: `docker/init/001_schema.sql` creates 16 application tables and records `0007_merge_scan_flashcards` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Existing database: back up the database and run `python -m flask --app run:app db upgrade`. The merge revision joins `0004_flashcards_table` and `0006_scan_previews`. Alembic applies the missing migrations from the other branch. Keep historical revision IDs unchanged.
+- The upload branch adds R2 metadata and the third coordinate in `0003_graph_upload_columns`, then creates flashcards if absent in `0004_flashcards_table`. Upgrades retain the optional legacy `image_path` column where present.
+- When adding migrations, update the snapshot DDL and revision marker together and compare both setup paths on disposable PostgreSQL databases.
+- Revision `0006_scan_previews` adds resumable drafts and a durable R2 deletion queue.
+- Revision `0005_scan_removal` adds edge provenance, per-source titles, legacy weights and node archival after `0004_summaries`.
+- Migration history: reviewed baseline `0001_baseline`, `0002_timestamptz` for absolute timestamps, `0003_document_concepts` for scan provenance and `0004_summaries` for document and subject summaries. Stamp only a verified existing baseline.
 - Read affected table files and their references. The template is not a physical table.
 - Use TIMESTAMPTZ UTC instants, BIGINT identity IDs, JSONB for JSON fields, BOOLEAN for flags. Keep users.id as TEXT.
 - Source DDL takes precedence for auth_provider default (GUEST).
-- No seed data, cloud sync or file upload implementation is included. Auth credentials use private tables/columns.
+- No application data is seeded. Auth credentials use private tables/columns.
 - Do not expose shared guest_local identity across remote users.
 - Cross-subject and graph invariants require service validation; JSON node IDs have no FK.
 
@@ -19,8 +24,11 @@
 - [auth_rate_limits](auth_rate_limits.md)
 - [subjects](subjects.md)
 - [document_scans](document_scans.md)
+- [pending_storage_deletions](pending_storage_deletions.md)
+- [document_concepts](document_concepts.md)
 - [concept_nodes](concept_nodes.md)
 - [concept_edges](concept_edges.md)
+- [document_edges](document_edges.md)
 - [diagnostic_questions](diagnostic_questions.md)
 - [quiz_attempts](quiz_attempts.md)
 - [study_sessions](study_sessions.md)

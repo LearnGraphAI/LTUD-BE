@@ -5,11 +5,16 @@
 - Physical table: `public.subjects`
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`Subject`).
-- Migration revision: `0002_timestamptz` (after reviewed `0001_baseline` stamp).
+- Migration revision: `0004_summaries` adds the summary cache after `0003_document_concepts`.
 
 ## Purpose and invariants
 
 Stores user-owned subjects. Enforce ownership on every query.
+
+Only cache a summary generated from the complete ordered set of committed scans for this subject.
+The JSON contains overview, topics (title and concepts), key_takeaways and source_document_ids.
+These IDs describe the input snapshot and are not foreign keys. On source changes or subject rename,
+set summary_dirty to true and clear both cached fields. Do not publish a stale AI response.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -22,6 +27,9 @@ CREATE TABLE subjects (
     description TEXT,
     color_hex TEXT NOT NULL DEFAULT '#4F46E5',
     coverage_percent INTEGER NOT NULL DEFAULT 0 CHECK (coverage_percent BETWEEN 0 AND 100),
+    subject_summary JSONB,
+    summary_updated_at TIMESTAMPTZ,
+    summary_dirty BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

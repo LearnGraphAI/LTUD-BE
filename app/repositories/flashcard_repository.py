@@ -17,7 +17,7 @@ class FlashcardRepository:
 
     @staticmethod
     def get_concept_node(node_id: int) -> ConceptNode | None:
-        return db.session.get(ConceptNode, node_id)
+        return ConceptNode.query.filter_by(id=node_id, is_archived=False).one_or_none()
 
     @staticmethod
     def list_flashcards(
@@ -59,6 +59,9 @@ class FlashcardRepository:
             Flashcard.user_id == user_id,
             Flashcard.is_suspended.is_(False),
             Flashcard.next_review_at <= now,
+            ~select(ConceptNode.id).where(
+                ConceptNode.id == Flashcard.node_id, ConceptNode.is_archived.is_(True)
+            ).exists(),
         ]
         if subject_id is not None:
             filters.append(Flashcard.subject_id == subject_id)
