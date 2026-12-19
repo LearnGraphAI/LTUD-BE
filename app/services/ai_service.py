@@ -82,6 +82,11 @@ class AiService:
         return cls._handle_upstream_response(resp)
 
     @classmethod
+    def tutor_chat(cls, config: dict, payload: dict) -> dict:
+        return cls._post_json(config, "/internal/v1/tutor/chat", payload,
+                              int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))
+
+    @classmethod
     def generate_flashcards(cls, config: dict, payload: dict) -> dict:
         return cls._post_json(config, "/internal/v1/generate-flashcards", payload,
                               int(config.get("AI_SERVICE_TIMEOUT_SECONDS", 90)))

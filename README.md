@@ -15,6 +15,8 @@ LearnGraph AI hỗ trợ sinh viên hệ thống hóa kiến thức từ slide b
 
 Xem [API Micro-session](docs/project/MICRO_SESSION.md) để tạo phiên học 10, 15 hoặc 20 phút từ lộ trình cá nhân, lưu tiến độ từng bước và đánh giá lại bằng Diagnostic Quiz. Tính năng dùng bảng `study_sessions` hiện có ở revision `0009_root_cause`.
 
+Xem [API Socratic AI Tutor](docs/project/AI_TUTOR.md) để mở hội thoại theo môn học, hỏi đáp theo tài liệu, xem lại lỗi sai và luyện tập theo 7 chế độ. Backend lưu lịch sử và nguồn tham chiếu từ revision `0010_tutor`. Revision `0011_tutor_practice` lưu đề luyện tập và kết quả đánh giá gần nhất.
+
 Xem [API AI Flashcards](docs/project/AI_FLASHCARDS.md) để tạo bản xem trước từ 7 nguồn, chỉnh sửa và lưu các thẻ đã chọn vào lịch ôn SM-2. Không cần migration mới.
 
 **Trạng thái:** Health, guest user CRUD và email/password auth đã triển khai. Các tính năng học tập và AI trong danh sách trên là phạm vi phát triển, không phải danh sách API đã hoàn thành. Xem [STATUS.md](STATUS.md) và [API contract](docs/project/API_CONTRACT.md).
@@ -221,7 +223,7 @@ Mở **Servers → LearnGraph PostgreSQL → Databases → learngraph_db → Sch
 
 ### Chọn cách thiết lập PostgreSQL
 
-Hai cách cùng đưa database đến revision `0009_root_cause`. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử. Xem [phân tích lỗi và lộ trình học](docs/project/LEARNING_PATH.md) để kiểm chứng kiến thức tiên quyết sau khi trả lời sai.
+Hai cách cùng đưa database đến revision `0011_tutor_practice`. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử. Xem [phân tích lỗi và lộ trình học](docs/project/LEARNING_PATH.md) để kiểm chứng kiến thức tiên quyết sau khi trả lời sai.
 
 | Nhu cầu | Cách thực hiện |
 |---|---|
@@ -229,7 +231,7 @@ Hai cách cùng đưa database đến revision `0009_root_cause`. Chạy lệnh 
 | Tạo lại toàn bộ DB local | Dừng Flask và worker, sao lưu nếu cần, chạy `.\reset-db.bat` và xác nhận. **Thao tác này xóa toàn bộ dữ liệu PostgreSQL local**. File trên R2 không được dọn bởi script reset. |
 | Giữ dữ liệu trên volume hiện có | [Chạy migration](#nâng-cấp-database-hiện-có). Docker chỉ thực thi file khởi tạo khi volume trống. |
 
-Schema tổng tạo 16 bảng ứng dụng, khóa, ràng buộc, index và ghi phiên bản Alembic trong cùng giao dịch. Sau khi khởi tạo thành công, không cần chạy lại migration cũ hoặc `db stamp`. Xem [danh sách bảng](docs/database/README.md). Thời điểm tuyệt đối dùng `TIMESTAMPTZ` trong PostgreSQL và ISO 8601 UTC với ba chữ số milliseconds, hậu tố `Z` trong API.
+Schema tổng tạo 18 bảng ứng dụng, khóa, ràng buộc, index và ghi phiên bản Alembic trong cùng giao dịch. Sau khi khởi tạo thành công, không cần chạy lại migration cũ hoặc `db stamp`. Xem [danh sách bảng](docs/database/README.md). Thời điểm tuyệt đối dùng `TIMESTAMPTZ` trong PostgreSQL và ISO 8601 UTC với ba chữ số milliseconds, hậu tố `Z` trong API.
 
 ### Preview và xác nhận trong 24 giờ
 
@@ -303,7 +305,7 @@ Kiểm tra bản sao lưu và revision hiện tại. Với database đã có rev
 .\.venv\Scripts\python.exe -m flask --app run:app db current
 ```
 
-Kết quả mong đợi là `0009_root_cause (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề, điểm và phân tích lỗi. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
+Kết quả mong đợi là `0011_tutor_practice (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề, điểm, phân tích lỗi và hội thoại Tutor. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
 
 Nếu `db current` không có kết quả với DB cũ, kiểm tra đúng database, backup và lịch sử schema trước khi tiếp tục. Chỉ với DB cũ chưa dùng Alembic đã xác minh khớp baseline `0001_baseline`, chạy `.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline` một lần rồi nâng cấp. Không stamp lại DB có revision. Bản nâng cấp từ hệ thống cũ giữ lại cột `image_path` nếu có. Một số migration chặn downgrade để bảo vệ dữ liệu, nên dùng bản sao lưu đã kiểm tra khi cần phục hồi.
 

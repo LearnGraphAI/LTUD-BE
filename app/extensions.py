@@ -9,6 +9,7 @@ from app.schemas.graph_swagger import GRAPH_DEFINITIONS
 from app.schemas.diagnostic_swagger import DIAGNOSTIC_DEFINITIONS
 from app.schemas.flashcard_swagger import FLASHCARD_DEFINITIONS
 from app.schemas.study_swagger import STUDY_DEFINITIONS
+from app.schemas.tutor_swagger import TUTOR_DEFINITIONS
 
 
 class RedisExtension:
@@ -63,6 +64,7 @@ swagger = Swagger(template={
         **GRAPH_DEFINITIONS,
         **DIAGNOSTIC_DEFINITIONS,
         **STUDY_DEFINITIONS,
+        **TUTOR_DEFINITIONS,
         **FLASHCARD_DEFINITIONS,
         "UtcTimestamp": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with millisecond precision and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
         "Subject": {"type": "object", "required": ["id", "user_id", "name", "code", "description", "color_hex", "coverage_percent", "document_count", "gap_count", "created_at", "updated_at"], "properties": {

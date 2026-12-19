@@ -64,6 +64,8 @@ def test_upgrade_from_each_branch_matches_fresh_snapshot(parent):
 
                 # Reconstruct the earlier schema only inside this empty test namespace.
                 with Operations.context(MigrationContext.configure(conn)):
+                    SCRIPTS.get_revision("0011_tutor_practice").module.downgrade()
+                    SCRIPTS.get_revision("0010_tutor").module.downgrade()
                     SCRIPTS.get_revision("0009_root_cause").module.downgrade()
                     SCRIPTS.get_revision("0008_diagnostics").module.downgrade()
                 if parent == "0004_flashcards_table":

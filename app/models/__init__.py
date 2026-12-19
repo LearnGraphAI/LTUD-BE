@@ -13,6 +13,7 @@ from app.models.learning import (
     StudySession,
 )
 from app.models.flashcard import Flashcard
+from app.models.tutor import TutorConversation, TutorMessage
 
 __all__ = [
     "User",
@@ -31,4 +32,6 @@ __all__ = [
     "DiagnosticQuestion",
     "QuizAttempt",
     "StudySession",
+    "TutorConversation",
+    "TutorMessage",
 ]

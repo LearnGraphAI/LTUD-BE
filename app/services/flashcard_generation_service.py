@@ -19,21 +19,8 @@ from app.services.diagnostic_service import _owned, _rollback_on_error
 from app.services.flashcard_service import FlashcardService
 from app.services.graph_errors import GraphServiceError
 from app.services.learning_graph import LearningGraph
+from app.services.study_service import lesson_text
 from app.utils.datetime_utils import utc_now
-
-
-def _lesson_text(step: dict) -> str:
-    # Reserve room for worked counterexamples even when the explanation is long.
-    examples = [text.strip() for text in step["counter_examples"] if text.strip()]
-    cases = "\n\n".join(examples)
-    explanation = step["analogy_explanation"].strip()
-    if not cases:
-        return explanation[:4000]
-    cases = cases[:3000]
-    intro = explanation[:4000 - len(cases) - 2]
-    if len(intro) < len(explanation) and "\n\n" in intro:
-        intro = intro.rsplit("\n\n", 1)[0]
-    return f"{intro.rstrip()}\n\n{cases}"
 
 
 def _lessons(sid: int, session_id: int) -> dict[int, str]:
@@ -46,7 +33,7 @@ def _lessons(sid: int, session_id: int) -> dict[int, str]:
     if not isinstance(content, dict) or content.get("version") not in (1, 2) or not content.get("steps"):
         raise GraphServiceError("Unsupported study session", "UNSUPPORTED_STUDY_SESSION")
     # Never copy private drills, answer keys or submitted choices.
-    return {s["node_id"]: _lesson_text(s) for s in content["steps"]}
+    return {s["node_id"]: lesson_text(s) for s in content["steps"]}
 
 
 def _snapshot(subject: Subject, values: dict) -> tuple[dict, dict]:

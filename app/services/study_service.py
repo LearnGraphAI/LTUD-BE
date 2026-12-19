@@ -13,6 +13,20 @@ from app.services.learning_graph import LearningGraph, allocate_minutes
 from app.utils.datetime_utils import iso_utc, utc_now
 
 
+def lesson_text(step: dict) -> str:
+    # Reserve room for worked counterexamples even when the explanation is long.
+    examples = [text.strip() for text in step["counter_examples"] if text.strip()]
+    cases = "\n\n".join(examples)
+    explanation = step["analogy_explanation"].strip()
+    if not cases:
+        return explanation[:4000]
+    cases = cases[:3000]
+    intro = explanation[:4000 - len(cases) - 2]
+    if len(intro) < len(explanation) and "\n\n" in intro:
+        intro = intro.rsplit("\n\n", 1)[0]
+    return f"{intro.rstrip()}\n\n{cases}"
+
+
 def _short(value: str | None) -> str | None:
     if isinstance(value, str):
         return value.strip()[:1000] or None

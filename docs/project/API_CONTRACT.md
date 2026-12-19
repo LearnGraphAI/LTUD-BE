@@ -147,7 +147,7 @@ Guest creation accepts a client-supplied ID; list results include guests only an
 
 `GET /subjects/{subject_id}/study-sessions` defaults to `status=COMPLETED` ordered by completion time and ID descending. Use `status=IN_PROGRESS` to resume unfinished sessions ordered by creation time and ID descending. Optional `page` starts at 1 and `limit` defaults to 100 with a maximum of 100. The six-field envelope has `data.sessions[]` with `id`, `subject_id`, `duration_minutes`, `created_at` and nullable `completed_at`. Times use ISO UTC. Empty history returns `sessions: []` with standard `meta.pagination`. Owner JWT required. Invalid pagination or status returns 422.
 
-See [AI Micro-session](MICRO_SESSION.md) for lesson fields, progress rules and reassessment.
+See [AI Micro-session](MICRO_SESSION.md) for lessons and reassessment and [Socratic AI Tutor](AI_TUTOR.md) for `/tutor/conversations`, message history and grounded replies.
 - POST `/subjects/{subject_id}/study-sessions` creates a lesson for the current path.
 - GET `/study-sessions/{session_id}` resumes or reviews a saved lesson.
 - PATCH `/study-sessions/{session_id}/progress` submits `step_index`, `drill_index` (defaults to 0) and `user_answer` (A–D). Pass all drills in sequence.

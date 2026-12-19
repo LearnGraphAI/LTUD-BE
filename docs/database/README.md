@@ -1,7 +1,9 @@
 # PostgreSQL Schema Registry
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
-- Fresh database: `docker/init/001_schema.sql` creates 16 application tables and records `0009_root_cause` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Fresh database: `docker/init/001_schema.sql` creates 18 application tables and records `0011_tutor_practice` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Revision `0011_tutor_practice` adds nullable practice state to [tutor conversations](tutor_conversations.md). Existing threads start with no exercise.
+- Revision `0010_tutor` follows `0009_root_cause`. It adds subject-owned conversations and ordered messages with citation snapshots.
 - Revision `0009_root_cause` follows `0008_diagnostics`. It adds the analysis to [quiz attempts](quiz_attempts.md) and cross-concept probe links and reasons to [diagnostic questions](diagnostic_questions.md). All new columns are nullable.
 - Revision `0008_diagnostics` follows `0007_merge_scan_flashcards`. It adds quiz grouping, follow-up links, question creation time and partial credit. Leave unknown legacy fields null.
 - Existing database: back up the database and run `python -m flask --app run:app db upgrade`. The merge revision joins `0004_flashcards_table` and `0006_scan_previews`. Alembic applies the missing migrations from the other branch. Keep historical revision IDs unchanged.
@@ -35,6 +37,8 @@
 - [quiz_attempts](quiz_attempts.md)
 - [study_sessions](study_sessions.md)
 - [flashcards](flashcards.md)
+- [tutor_conversations](tutor_conversations.md)
+- [tutor_messages](tutor_messages.md)
 
 ## Template
 

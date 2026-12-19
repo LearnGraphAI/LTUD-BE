@@ -51,6 +51,7 @@ CREATE TABLE subjects (
 | [concept_edges](concept_edges.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [study_sessions](study_sessions.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [flashcards](flashcards.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
+| [tutor_conversations](tutor_conversations.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 
 ## Indexes
 
