@@ -39,6 +39,7 @@ def extract_graph():
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_FAILED, schema: {$ref: '#/definitions/Envelope'}}
       413: {description: IMAGE_TOO_LARGE or FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}
@@ -83,6 +84,7 @@ def extract_graph_pdf():
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_FAILED, schema: {$ref: '#/definitions/Envelope'}}
       413: {description: FILE_TOO_LARGE, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR or UNREADABLE_DOCUMENT, schema: {$ref: '#/definitions/Envelope'}}
       502: {description: AI_SERVICE_ERROR or STORAGE_ERROR, schema: {$ref: '#/definitions/Envelope'}}

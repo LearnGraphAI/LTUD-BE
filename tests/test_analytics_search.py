@@ -244,6 +244,13 @@ def test_global_search_isolation_escaping_and_validation(analytics_client):
                 created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
             ),
             DocumentScan(
+                subject_id=s_owner.id,
+                title="Graph failed scan",
+                storage_key="scans/failed.png",
+                status="FAILED",
+                created_at=datetime(2023, 11, 14, tzinfo=timezone.utc),
+            ),
+            DocumentScan(
                 subject_id=s_other.id,
                 title="Graph Private Scan",
                 storage_key="scans/p.png",

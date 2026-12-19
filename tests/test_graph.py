@@ -295,6 +295,44 @@ def test_ai_extract_graph_auto_loads_subject_existing_nodes(client):
     assert forwarded_payload["existing_nodes"] == [{"canonical_key": "bias", "title": "Bias"}]
 
 
+def test_failed_scan_cannot_be_extracted_or_committed(client):
+    headers = _create_user_headers(client.application, "failed-scan", "failed@example.com")
+    subject = client.post(
+        "/api/v1/subjects", headers=headers, json={"name": "Machine Learning"}
+    ).get_json()["data"]
+    subject_id = subject["id"]
+    scan = _presign_scan(client, headers, subject_id, title="Failed image")
+
+    with client.application.app_context():
+        saved_scan = db.session.get(DocumentScan, scan["scan_id"])
+        saved_scan.status = "FAILED"
+        db.session.commit()
+
+    with patch("app.services.storage_service.StorageService.head_object") as head_object:
+        extraction = client.post(
+            "/api/v1/ai/documents/extract-graph",
+            headers=headers,
+            json={"subject_id": subject_id, "scan_id": scan["scan_id"]},
+        )
+    assert extraction.status_code == 409
+    assert extraction.json["code"] == "SCAN_FAILED"
+    head_object.assert_not_called()
+
+    commit = client.post(
+        f"/api/v1/subjects/{subject_id}/graph/commit",
+        headers=headers,
+        json={
+            "scan_id": scan["scan_id"],
+            "nodes": [{"canonical_key": "bias", "title": "Bias", "summary": "Error"}],
+        },
+    )
+    assert commit.status_code == 409
+    assert commit.json["code"] == "SCAN_FAILED"
+    with client.application.app_context():
+        assert db.session.get(DocumentScan, scan["scan_id"]).status == "FAILED"
+        assert ConceptNode.query.filter_by(subject_id=subject_id).count() == 0
+
+
 def test_commit_warm_start_sends_old_positions_and_null_for_new_nodes(client):
     headers = _create_user_headers(client.application, "ws-u", "wsu@example.com")
     subject = client.post("/api/v1/subjects", headers=headers, json={"name": "Machine Learning"}).get_json()["data"]

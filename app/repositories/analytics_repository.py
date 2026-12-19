@@ -174,6 +174,7 @@ class AnalyticsRepository:
             .join(Subject, DocumentScan.subject_id == Subject.id)
             .where(
                 Subject.user_id == user_id,
+                DocumentScan.status == "COMPLETED",
                 or_(
                     DocumentScan.title.ilike(pattern, escape="\\"),
                     DocumentScan.extracted_markdown.ilike(pattern, escape="\\"),

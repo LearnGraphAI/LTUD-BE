@@ -231,6 +231,9 @@ class GraphService:
         if scan is None or scan.subject_id != subject_id:
             raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND", 404)
 
+        if scan.status == "FAILED":
+            raise GraphServiceError("Failed document scan cannot be reused", "SCAN_FAILED", 409)
+
         now = utc_now()
         warnings: list[str] = []
 
@@ -376,7 +379,9 @@ class GraphService:
             db.session.rollback()
             raise GraphServiceError("Could not commit knowledge graph", "DATABASE_UNAVAILABLE", 503) from exc
 
-        doc_count = len(GraphRepository.list_scans_by_subject(subject_id))
+        doc_count = sum(
+            scan.status == "COMPLETED" for scan in GraphRepository.list_scans_by_subject(subject_id)
+        )
         gap_count = sum(1 for n in all_nodes if n.mastery_status == "GAP")
         metrics = _compute_graph_metrics(all_nodes, all_edges)
         return {

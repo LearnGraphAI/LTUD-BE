@@ -179,7 +179,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
 
     detail = client.get(f"/api/v1/subjects/{math_subject['id']}", headers=headers)
     assert detail.status_code == 200
-    assert detail.json["data"]["document_count"] == 2
+    assert detail.json["data"]["document_count"] == 1
     assert detail.json["data"]["gap_count"] == 1
     assert detail.json["data"]["coverage_percent"] == 65
 
@@ -197,7 +197,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
     }
     assert listed.json["meta"]["summary"] == {
         "total_subjects": 2,
-        "total_documents": 2,
+        "total_documents": 1,
         "total_gaps": 2,
         "average_coverage_percent": 32.5,
     }
@@ -215,7 +215,7 @@ def test_subjects_crud_stats_search_and_sort(subject_client):
     assert updated.json["data"]["name"] == "Linear Algebra II"
     assert updated.json["data"]["code"] is None
     assert updated.json["data"]["coverage_percent"] == 80
-    assert updated.json["data"]["document_count"] == 2
+    assert updated.json["data"]["document_count"] == 1
     assert updated.json["data"]["gap_count"] == 1
 
     deleted = client.delete(f"/api/v1/subjects/{dsa_id}", headers=headers)

@@ -27,6 +27,7 @@ class SubjectRepository:
                 DocumentScan.subject_id.label("subject_id"),
                 func.count(DocumentScan.id).label("document_count"),
             )
+            .where(DocumentScan.status == "COMPLETED")
             .group_by(DocumentScan.subject_id)
             .subquery()
         )
@@ -114,7 +115,7 @@ class SubjectRepository:
             db.session.execute(
                 select(func.count(DocumentScan.id))
                 .join(Subject, DocumentScan.subject_id == Subject.id)
-                .where(Subject.user_id == user_id)
+                .where(Subject.user_id == user_id, DocumentScan.status == "COMPLETED")
             ).scalar_one()
         )
         total_gaps = int(

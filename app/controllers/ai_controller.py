@@ -49,6 +49,8 @@ def _extract_from_scan(payload, actor_id: str | None = None, require_pdf: bool =
     scan = GraphRepository.get_scan(scan_id)
     if scan is None or scan.subject_id != subject_id:
         return error_response("Document scan was not found", "SCAN_NOT_FOUND", 404)
+    if scan.status == "FAILED":
+        return error_response("Failed document scan cannot be reused", "SCAN_FAILED", 409)
 
     is_pdf = scan.mime_type == "application/pdf"
     if require_pdf and not is_pdf:

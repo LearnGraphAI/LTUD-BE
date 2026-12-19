@@ -150,6 +150,7 @@ def commit_subject_graph(subject_id):
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: SUBJECT_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_FAILED, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
     """
     payload = request.get_json(silent=True)
