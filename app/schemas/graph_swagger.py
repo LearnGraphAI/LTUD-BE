@@ -129,6 +129,12 @@ GRAPH_DEFINITIONS = {
     "GraphEnvelope": envelope(obj({**GRAPH, "scans": array(ref("Scan"))})),
     "GraphCommitEnvelope": envelope(obj({
         **GRAPH, "scan": obj(CONTENT), "warnings": array(TEXT),
+        "flashcard_generation": obj({
+            "job_id": {**ID, "x-nullable": True},
+            "status": {**TEXT, "enum": ["PENDING", "SKIPPED"]},
+            "total_nodes": INTEGER,
+            "reason": {**NULL_TEXT, "description": "NO_NEW_NODES when skipped, otherwise null"},
+        }),
         "stats": obj({"nodes_created": INTEGER, "nodes_updated": INTEGER, "edges_created": INTEGER,
                       "total_nodes": INTEGER, "total_edges": INTEGER}),
     })),

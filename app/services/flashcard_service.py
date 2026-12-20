@@ -1,8 +1,12 @@
 from datetime import datetime, timedelta
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.models.flashcard import Flashcard
+from app.extensions import db
+from app.models.flashcard import Flashcard, FlashcardReview
+from app.repositories import diagnostic_repository, flashcard_source_repository
 from app.repositories.flashcard_repository import FlashcardRepository
+from app.schemas.flashcard_schema import serialize_flashcard
+from app.services.graph_errors import GraphServiceError
 from app.utils.datetime_utils import utc_now, iso_utc
 
 
@@ -64,6 +68,16 @@ def _pagination_meta(page: int, limit: int, total: int) -> dict:
     }
 
 
+def review_data(event: FlashcardReview) -> dict:
+    return {
+        "id": event.id, "flashcard_id": event.flashcard_id, "quality": event.quality,
+        "previous_interval_days": event.previous_interval_days,
+        "new_interval_days": event.new_interval_days, "ease_factor": event.ease_factor,
+        "repetitions": event.repetitions, "reviewed_at": iso_utc(event.reviewed_at),
+        "next_review_at": iso_utc(event.next_review_at),
+    }
+
+
 class FlashcardService:
     @staticmethod
     def _require_owned_subject(subject_id: int, actor_id: str):
@@ -103,6 +117,7 @@ class FlashcardService:
     def new_card(actor_id: str, subject_id: int, values: dict, current_time: datetime) -> Flashcard:
         """Initialize manual and confirmed preview cards with the same SM-2 schedule."""
         return Flashcard(
+            source_type="MANUAL",
             user_id=actor_id,
             subject_id=subject_id,
             node_id=values.get("node_id"),
@@ -127,6 +142,8 @@ class FlashcardService:
         limit: int,
         subject_id: int | None = None,
         is_suspended: bool | None = None,
+        node_id: int | None = None,
+        job_id: int | None = None,
     ) -> tuple[list[Flashcard], dict]:
         if subject_id is not None:
             FlashcardService._require_owned_subject(subject_id, actor_id)
@@ -136,6 +153,8 @@ class FlashcardService:
             limit=limit,
             subject_id=subject_id,
             is_suspended=is_suspended,
+            node_id=node_id,
+            job_id=job_id,
         )
         return rows, _pagination_meta(page, limit, total)
 
@@ -159,37 +178,50 @@ class FlashcardService:
         return rows, _pagination_meta(page, limit, total)
 
     @staticmethod
-    def submit_review(actor_id: str, flashcard_id: int, quality: int) -> tuple[Flashcard, dict]:
-        card = FlashcardRepository.get(flashcard_id)
-        if card is None:
-            raise FlashcardServiceError("Flashcard was not found", "FLASHCARD_NOT_FOUND", 404)
-        if card.user_id != actor_id:
-            raise FlashcardServiceError("Forbidden", "FORBIDDEN", 403)
-
-        previous_interval = card.interval_days
-        updated = apply_sm2(
-            repetitions=card.repetitions,
-            interval_days=card.interval_days,
-            ease_factor=card.ease_factor,
-            lapses=card.lapses,
-            quality=quality,
-            reviewed_at=utc_now(),
-        )
-        for key, val in updated.items():
-            setattr(card, key, val)
-
+    def submit_review(actor_id: str, flashcard_id: int, quality: int,
+                      request_id: str | None = None) -> tuple[dict, dict]:
         try:
-            FlashcardRepository.commit()
-        except SQLAlchemyError as exc:
-            FlashcardRepository.rollback()
-            raise FlashcardServiceError("Database unavailable", "DATABASE_UNAVAILABLE", 503) from exc
-
-        review_summary = {
-            "quality": quality,
-            "previous_interval_days": previous_interval,
-            "new_interval_days": card.interval_days,
-            "ease_factor": card.ease_factor,
-            "repetitions": card.repetitions,
-            "next_review_at": iso_utc(card.next_review_at),
-        }
-        return card, review_summary
+            # The subject lock also serializes graph archival and card edits.
+            if request_id:
+                FlashcardRepository.lock_user(actor_id)
+            sid = flashcard_source_repository.card_subject(flashcard_id)
+            subject = diagnostic_repository.subject(sid, lock=True) if sid is not None else None
+            if subject and subject.user_id != actor_id:
+                raise GraphServiceError("Forbidden", "FORBIDDEN")
+            card = flashcard_source_repository.get_card(sid, flashcard_id, lock=True) if subject else None
+            if card is None:
+                raise GraphServiceError("Flashcard was not found", "FLASHCARD_NOT_FOUND")
+            if card.user_id != actor_id:
+                raise GraphServiceError("Forbidden", "FORBIDDEN")
+            prior = FlashcardRepository.review_by_key(actor_id, request_id) if request_id else None
+            if prior is not None:
+                if prior.flashcard_id != card.id or prior.quality != quality:
+                    raise GraphServiceError("Request ID already used", "REVIEW_REQUEST_CONFLICT")
+                result = review_data(prior)
+            else:
+                now = utc_now()
+                if card.is_suspended:
+                    raise GraphServiceError("Flashcard is suspended", "FLASHCARD_SUSPENDED")
+                if card.node_id is not None and not FlashcardRepository.get_concept_node(card.node_id):
+                    raise GraphServiceError("Concept is archived", "NODE_ARCHIVED")
+                if card.next_review_at > now:
+                    raise GraphServiceError("Flashcard is not due", "FLASHCARD_NOT_DUE")
+                previous = card.interval_days
+                changes = apply_sm2(card.repetitions, previous, card.ease_factor, card.lapses, quality, now)
+                for key, value in changes.items():
+                    setattr(card, key, value)
+                event = FlashcardReview(
+                    user_id=actor_id, flashcard_id=card.id, request_id=request_id, quality=quality,
+                    previous_interval_days=previous, new_interval_days=card.interval_days,
+                    repetitions=card.repetitions, ease_factor=card.ease_factor, reviewed_at=now,
+                    next_review_at=card.next_review_at,
+                )
+                db.session.add(event)
+                db.session.flush()
+                result = review_data(event)
+            snapshot = serialize_flashcard(card)
+            db.session.commit()
+            return snapshot, result
+        except Exception:
+            db.session.rollback()
+            raise

@@ -6,6 +6,7 @@ from app.schemas.diagnostic_schema import identifier, text_field
 
 MODES = ("DOCUMENT", "SUBJECT", "CONCEPT", "KNOWLEDGE_GAPS", "MISTAKES", "ROOT_CAUSE", "STUDY_SESSION")
 CARD_LIMIT = 20
+AUTO_CARD_LIMIT = 5
 
 
 class GenerateCards(Schema):

@@ -2,7 +2,9 @@ from flasgger import swag_from
 from flask import Blueprint, request
 from flask_jwt_extended import jwt_required
 
-from app.controllers import flashcard_generation_controller as generation
+from app.controllers import flashcard_generation_controller as generation, review_controller
+from app.schemas.diagnostic_schema import MAX_ID
+from app.schemas.review_swagger import operation as review_operation
 from app.controllers.flashcard_controller import FlashcardController
 from app.schemas.flashcard_swagger import operation
 from app.utils.response import error_response
@@ -23,6 +25,13 @@ def preview(subject_id):
 @swag_from(operation("confirm"))
 def confirm():
     return generation.confirm()
+
+
+@flashcard_bp.get("/flashcards/<int:flashcard_id>")
+@jwt_required()
+@swag_from(operation("detail"))
+def detail(flashcard_id: int):
+    return generation.detail(flashcard_id)
 
 
 @flashcard_bp.patch("/flashcards/<int:flashcard_id>")
@@ -63,7 +72,7 @@ def _subject_id_param() -> int | None:
         value = int(raw)
     except ValueError as exc:
         raise ValueError("subject_id must be a positive integer") from exc
-    if value <= 0:
+    if not 1 <= value <= MAX_ID:
         raise ValueError("subject_id must be a positive integer")
     return value
 
@@ -130,7 +139,7 @@ def create_flashcard():
 @flashcard_bp.route("/flashcards", methods=["GET"])
 @jwt_required()
 def list_flashcards():
-    """List flashcards owned by the authenticated user with optional subject filter.
+    """List owned flashcards by subject, concept or automatic generation job.
     ---
     tags: [Flashcards]
     security: [{Bearer: []}]
@@ -138,6 +147,8 @@ def list_flashcards():
     parameters:
       - {name: subject_id, in: query, type: integer, required: false, minimum: 1}
       - {name: subjectId, in: query, type: integer, required: false, minimum: 1, description: Alias for subject_id}
+      - {name: node_id, in: query, type: integer, format: int64, minimum: 1, example: 3}
+      - {name: job_id, in: query, type: integer, format: int64, minimum: 1, description: Filter by graph generation job}
       - {name: is_suspended, in: query, type: boolean, required: false}
       - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
       - {name: limit, in: query, type: integer, required: false, default: 20, minimum: 1, maximum: 100}
@@ -152,10 +163,14 @@ def list_flashcards():
         page = _query_int("page", 1, 1)
         limit = _query_int("limit", 20, 1, 100)
         subject_id = _subject_id_param()
+        if any(len(request.args.getlist(key)) > 1 for key in ("node_id", "job_id")):
+            raise ValueError("Use each filter only once")
+        node_id = _query_int("node_id", None, 1, MAX_ID)
+        job_id = _query_int("job_id", None, 1, MAX_ID)
         is_suspended = _bool_param("is_suspended")
     except ValueError as exc:
         return error_response("Invalid query parameters", "VALIDATION_ERROR", 422, {"query": [str(exc)]})
-    return FlashcardController.list_flashcards(page, limit, subject_id, is_suspended)
+    return FlashcardController.list_flashcards(page, limit, subject_id, is_suspended, node_id, job_id)
 
 
 @flashcard_bp.route("/reviews/due", methods=["GET"])
@@ -207,11 +222,14 @@ def submit_review(flashcard_id: int):
           additionalProperties: false
           properties:
             quality: {type: integer, minimum: 0, maximum: 5, description: SM-2 recall quality rating 0-5}
+            request_id: {type: string, minLength: 1, maxLength: 128, example: review-285, description: Reuse on retry}
     responses:
       200: {description: Updated flashcard and SM-2 summary, schema: {$ref: '#/definitions/ReviewSubmitEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Flashcard belongs to another user, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: Not due or inactive or conflicting request ID, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: Database unavailable, schema: {$ref: '#/definitions/Envelope'}}
       404: {description: Flashcard not found, schema: {$ref: '#/definitions/Envelope'}}
       422: {description: Validation error, schema: {$ref: '#/definitions/Envelope'}}
     """
@@ -219,3 +237,38 @@ def submit_review(flashcard_id: int):
     if err:
         return err
     return FlashcardController.submit_review(flashcard_id, payload)
+
+
+@flashcard_bp.get("/subjects/<int:subject_id>/flashcards/generation-status")
+@jwt_required()
+@swag_from(review_operation("status"))
+def generation_status(subject_id):
+    return review_controller.status(subject_id)
+
+
+@flashcard_bp.get("/reviews/overview")
+@jwt_required()
+@swag_from(review_operation("overview"))
+def overview():
+    return review_controller.overview()
+
+
+@flashcard_bp.get("/reviews/history")
+@jwt_required()
+@swag_from(review_operation("history"))
+def history():
+    return review_controller.history()
+
+
+@flashcard_bp.get("/reviews/reminder")
+@jwt_required()
+@swag_from(review_operation("get"))
+def reminder():
+    return review_controller.reminder()
+
+
+@flashcard_bp.put("/reviews/reminder")
+@jwt_required()
+@swag_from(review_operation("put"))
+def update_reminder():
+    return review_controller.reminder()

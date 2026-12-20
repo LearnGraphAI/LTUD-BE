@@ -45,6 +45,11 @@ def confirm(actor):
 
 
 @_endpoint
+def detail(actor: str, card_id: int):
+    return success_response(service.detail(actor, card_id))
+
+
+@_endpoint
 def edit(actor, card_id):
     values = EditCard().load(request.get_json(), partial=True)
     return success_response(service.edit(actor, card_id, values), "Flashcard updated")

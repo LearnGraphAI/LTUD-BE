@@ -5,6 +5,8 @@
 - Physical table: `public.flashcards`
 - Baseline: `docker/init/001_schema.sql` (added for ClickUp `86ez0dkh7`)
 - ORM model: `app/models/flashcard.py` (`Flashcard`).
+- Revision `0012_flashcard_flow` adds source_type and generation_job_id. Legacy rows keep their content and SM-2 schedule. Use MANUAL for individual creation, BATCH for user-confirmed cards and AUTO_GRAPH for automatic generation. Unlink the job when changing a card's concept.
+- Revision `0013_adaptive_cards` replaces the unique job and node pair with unique (generation_job_id, node_id, generation_slot). Slot ranges from 1 to 5. Existing and manual cards default to 1. A null job link allows additional manual cards.
 - Migration revisions: `0002_timestamptz` converts timestamps where the table already exists; `0004_flashcards_table` creates the table for older databases after `0003_graph_upload_columns`.
 
 ## Purpose and invariants
@@ -21,6 +23,9 @@ CREATE TABLE flashcards (
     user_id TEXT NOT NULL,
     subject_id BIGINT NOT NULL,
     node_id BIGINT,
+    source_type TEXT NOT NULL DEFAULT 'LEGACY' CHECK (source_type IN ('LEGACY','MANUAL','BATCH','AUTO_GRAPH')),
+    generation_slot SMALLINT NOT NULL DEFAULT 1 CONSTRAINT ck_card_generation_slot CHECK (generation_slot BETWEEN 1 AND 5),
+    generation_job_id BIGINT REFERENCES flashcard_generation_jobs(id) ON DELETE SET NULL,
     front TEXT NOT NULL,
     back TEXT NOT NULL,
     difficulty INTEGER NOT NULL DEFAULT 2 CHECK (difficulty BETWEEN 1 AND 3),
@@ -46,14 +51,16 @@ CREATE TABLE flashcards (
 | [users](users.md) | `user_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [subjects](subjects.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [concept_nodes](concept_nodes.md) | `node_id` | `id` | N:1 (optional) | SET NULL | NO ACTION |
+| [flashcard_generation_jobs](flashcard_generation_jobs.md) | `generation_job_id` | `id` | N:1 (optional) | SET NULL | NO ACTION |
 
 ## Inbound references
 
-None.
+- [flashcard_reviews](flashcard_reviews.md).`flashcard_id` → `id` (N:1, DELETE CASCADE, UPDATE NO ACTION).
 
 ## Indexes
 
 ```sql
+CREATE UNIQUE INDEX uq_card_job_node_slot ON flashcards(generation_job_id, node_id, generation_slot);
 CREATE INDEX idx_flashcards_user_due ON flashcards(user_id, is_suspended, next_review_at);
 CREATE INDEX idx_flashcards_subject ON flashcards(subject_id, created_at DESC);
 ```

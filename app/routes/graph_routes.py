@@ -244,7 +244,7 @@ def commit_subject_graph(subject_id):
     responses:
       409: {description: SCAN_FAILED or SCAN_NOT_IN_PREVIEW, schema: {$ref: '#/definitions/Envelope'}}
       410: {description: SCAN_EXPIRED, schema: {$ref: '#/definitions/Envelope'}}
-      200: {description: Merged graph with document_ids and fallback warnings, schema: {$ref: '#/definitions/GraphCommitEnvelope'}}
+      200: {description: Merged graph with per-commit flashcard_generation status and fallback warnings, schema: {$ref: '#/definitions/GraphCommitEnvelope'}}
       400: {description: Invalid JSON body, schema: {$ref: '#/definitions/Envelope'}}
       401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
       403: {description: Forbidden, schema: {$ref: '#/definitions/Envelope'}}

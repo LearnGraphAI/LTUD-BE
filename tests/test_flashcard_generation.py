@@ -67,6 +67,7 @@ def test_preview_edit_confirm_review_update_and_delete(client, course):
     draft["cards"][0]["back"] = "  Revised note "
     draft["cards"].append(dict(CARD, node_id=2, front="LIFO?"))
     saved = checked(BATCH, "post", draft, 201)["cards"]
+    assert checked(SINGLE, "get", None) == saved[0]
     assert len(saved) == 2 and saved[0]["back"] == "Revised note"
     assert all(c["repetitions"] == 0 and c["next_review_at"] == c["created_at"] for c in saved)
     assert len(client.get("/api/v1/reviews/due", headers=headers).json["data"]) == 2

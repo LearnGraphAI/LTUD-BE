@@ -129,6 +129,12 @@ def create_app(config_override=None, log_startup=True):
         db.session.execute(delete(AuthRateLimit).where(AuthRateLimit.expires_at < cutoff))
         db.session.commit()
 
+    @app.cli.command("flashcards-worker")
+    def flashcards_worker():
+        """Process committed graph nodes and recover expired generation leases."""
+        from app.services.flashcard_worker import run_worker
+        run_worker(app)
+
     @app.cli.command("scans-cleanup")
     def scans_cleanup():
         """Remove expired drafts and retry pending storage deletions."""

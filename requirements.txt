@@ -36,6 +36,7 @@ six==1.17.0
 SQLAlchemy==2.1.9
 typing_extensions==4.16.0
 Werkzeug==3.1.9
+tzdata>=2024.1
 psycopg[binary]>=3.2,<4
 rich
 redis==7.4.1

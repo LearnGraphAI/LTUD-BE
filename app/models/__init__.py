@@ -12,7 +12,7 @@ from app.models.learning import (
     QuizAttempt,
     StudySession,
 )
-from app.models.flashcard import Flashcard
+from app.models.flashcard import Flashcard, FlashcardGenerationJob, FlashcardReminderSetting, FlashcardReview
 from app.models.tutor import TutorConversation, TutorMessage
 
 __all__ = [
@@ -29,6 +29,9 @@ __all__ = [
     "ConceptNode",
     "ConceptEdge",
     "Flashcard",
+    "FlashcardGenerationJob",
+    "FlashcardReminderSetting",
+    "FlashcardReview",
     "DiagnosticQuestion",
     "QuizAttempt",
     "StudySession",

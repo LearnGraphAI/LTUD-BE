@@ -3,6 +3,8 @@
 Use the owner's access JWT and the `/api/v1` prefix. Follow the [six-field response contract](API_CONTRACT.md).
 Examples below show request bodies or the success `data` object. The backend owns source selection and scheduling.
 
+For automatic generation at graph commit, SM-2 and reminders see [Flashcard review flow](FLASHCARD_REVIEWS.md).
+
 ## Generate a preview
 
 POST `/subjects/{subject_id}/flashcards/generate` with a required `mode` and optional integer `card_count` from 1 to 20 (default 5). Supply only the selector listed below.
@@ -43,14 +45,21 @@ LTUD-AI uses `/internal/v1/generate-flashcards`. Each draft cites a server-issue
 
 ## Confirm selected cards
 
+For both automatic and manual generation, LTUD-AI reviews each card for a single task and a complete answer. It assigns difficulty independently of the learner’s mastery (1 recall, 2 application, 3 reasoning). The backend preserves that rating. A review quality score controls SM-2 separately.
+
 Edit the preview locally and remove unwanted cards. POST the resulting object to `/flashcards/batch`. Include only `subject_id` and 1–20 `cards`. Each card needs an active same-subject `node_id`, nonblank `front` (up to 2000 characters), nonblank `back` (up to 5000) and integer `difficulty` (1 easy, 2 medium, 3 hard).
 
 The preview is stateless. The batch endpoint validates the submitted content as user edits and does not require a preview token. BE checks duplicate fronts against the subject and within the batch after case folding and whitespace normalization. A conflict saves nothing. On success return 201 CREATED with `data.cards[]` containing the full saved Flashcard objects in input order. They start unsuspended, due immediately with ease factor 2.5 and zero repetitions, lapses and interval. Use GET `/reviews/due` and POST `/reviews/{flashcard_id}/submit` for SM-2.
 
 ## Maintain saved cards
 
-- PATCH `/flashcards/{flashcard_id}` takes one or more of `front`, `back`, `difficulty`, `node_id` (null unlinks) and `is_suspended` (boolean). Return the updated Flashcard with 200. Preserve SM-2 history and schedule.
-- DELETE `/flashcards/{flashcard_id}` takes no body and permanently removes one card. Return 200 with `data.id`. A repeated deletion returns 404.
+All operations apply to the authenticated owner's cards, including AUTO_GRAPH. The 1–5 limit applies only to automatic generation per newly inserted node. Manual creation and the seven preview modes keep their own limits.
+
+- POST `/flashcards` with e.g. `{"subject_id":7,"node_id":3,"front":"What is FIFO?","back":"First in, first out."}` creates a MANUAL card and returns 201 with the full Flashcard. node_id is optional. difficulty defaults to 2 and is_suspended to false.
+- GET `/flashcards?subject_id=7&node_id=3&job_id=12` lists matching cards, newest first. Combine optional positive integer filters with is_suspended, page and limit. Use node_id to edit a whole concept, job_id for cards still linked to one graph commit. A different owner's cards never appear. Pagination counts use all active filters.
+- GET `/flashcards/{flashcard_id}` returns 200 with one full Flashcard including content, linked node, provenance, suspension and SM-2 fields. Missing cards return 404 FLASHCARD_NOT_FOUND.
+- PATCH `/flashcards/{flashcard_id}` takes one or more of `front`, `back`, `difficulty`, `node_id` (null unlinks) and `is_suspended` (boolean). Return the updated Flashcard with 200. Preserve SM-2 history and schedule. Changing node_id removes the generation job link and keeps the source_type.
+- DELETE `/flashcards/{flashcard_id}` takes no body and permanently removes one card and its review events. To keep history while pausing reviews, PATCH with `{"is_suspended":true}`. Return 200 with `data.id`. A repeated deletion returns 404.
 
 ## Errors
 

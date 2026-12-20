@@ -7,6 +7,7 @@ from redis import Redis
 
 from app.schemas.graph_swagger import GRAPH_DEFINITIONS
 from app.schemas.diagnostic_swagger import DIAGNOSTIC_DEFINITIONS
+from app.schemas.review_swagger import REVIEW_DEFINITIONS
 from app.schemas.flashcard_swagger import FLASHCARD_DEFINITIONS
 from app.schemas.study_swagger import STUDY_DEFINITIONS
 from app.schemas.tutor_swagger import TUTOR_DEFINITIONS
@@ -66,6 +67,7 @@ swagger = Swagger(template={
         **STUDY_DEFINITIONS,
         **TUTOR_DEFINITIONS,
         **FLASHCARD_DEFINITIONS,
+        **REVIEW_DEFINITIONS,
         "UtcTimestamp": {"type": "string", "format": "date-time", "description": "ISO 8601 UTC with millisecond precision and Z suffix", "example": "2023-11-14T22:13:20.000Z"},
         "Subject": {"type": "object", "required": ["id", "user_id", "name", "code", "description", "color_hex", "coverage_percent", "document_count", "gap_count", "created_at", "updated_at"], "properties": {
             "id": {"type": "integer"}, "user_id": {"type": "string"}, "name": {"type": "string"},
@@ -75,9 +77,11 @@ swagger = Swagger(template={
             "created_at": {"$ref": "#/definitions/UtcTimestamp"},
             "updated_at": {"$ref": "#/definitions/UtcTimestamp"},
         }},
-        "Flashcard": {"type": "object", "required": ["id", "user_id", "subject_id", "node_id", "front", "back", "difficulty", "is_suspended", "repetitions", "interval_days", "ease_factor", "lapses", "last_reviewed_at", "next_review_at", "created_at", "updated_at"], "properties": {
+        "Flashcard": {"type": "object", "required": ["id", "user_id", "subject_id", "node_id", "node_title", "subject_name", "source_type", "front", "back", "difficulty", "is_suspended", "repetitions", "interval_days", "ease_factor", "lapses", "last_reviewed_at", "next_review_at", "created_at", "updated_at"], "properties": {
             "id": {"type": "integer"}, "user_id": {"type": "string"}, "subject_id": {"type": "integer"},
             "node_id": {"type": "integer", "x-nullable": True}, "front": {"type": "string"}, "back": {"type": "string"},
+            "subject_name": {"type": "string"}, "node_title": {"type": "string", "x-nullable": True},
+            "source_type": {"type": "string", "enum": ["LEGACY", "MANUAL", "BATCH", "AUTO_GRAPH"]},
             "difficulty": {"type": "integer"}, "is_suspended": {"type": "boolean"},
             "repetitions": {"type": "integer"}, "interval_days": {"type": "integer"},
             "ease_factor": {"type": "number"}, "lapses": {"type": "integer"},
@@ -113,12 +117,7 @@ swagger = Swagger(template={
         "ReviewSubmitEnvelope": {"allOf": [{"$ref": "#/definitions/Envelope"}, {"type": "object", "properties": {
             "data": {"type": "object", "properties": {
                 "flashcard": {"$ref": "#/definitions/Flashcard"},
-                "review": {"type": "object", "properties": {
-                    "quality": {"type": "integer"}, "previous_interval_days": {"type": "integer"},
-                    "next_review_at": {"$ref": "#/definitions/UtcTimestamp"},
-                    "new_interval_days": {"type": "integer"},
-                    "ease_factor": {"type": "number"}, "repetitions": {"type": "integer"},
-                }},
+                "review": {"$ref": "#/definitions/ReviewEvent"},
             }},
         }}]},
         "ChallengeRequest": {"type": "object", "required": ["challenge_id"], "properties": {"challenge_id": {"type": "string"}}},

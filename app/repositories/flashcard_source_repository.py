@@ -68,10 +68,19 @@ def card_subject(card_id: int) -> int | None:
     return db.session.scalar(select(Flashcard.subject_id).where(Flashcard.id == card_id))
 
 
-def locked_card(sid: int, card_id: int) -> Flashcard | None:
-    stmt = select(Flashcard).where(Flashcard.subject_id == sid, Flashcard.id == card_id).with_for_update()
+def get_card(sid: int, card_id: int, *, lock: bool) -> Flashcard | None:
+    stmt = select(Flashcard).where(Flashcard.subject_id == sid, Flashcard.id == card_id)
+    if lock:
+        stmt = stmt.with_for_update()
     return db.session.scalar(stmt.execution_options(populate_existing=True))
 
 
 def delete(card: Flashcard) -> None:
     db.session.delete(card)
+
+
+def saved_cards(sid: int, ids: list[int]) -> dict[int, Flashcard]:
+    # Load display titles in one query, including for freshly inserted cards.
+    stmt = (select(Flashcard).where(Flashcard.subject_id == sid, Flashcard.id.in_(ids))
+            .execution_options(populate_existing=True))
+    return {card.id: card for card in db.session.scalars(stmt)}

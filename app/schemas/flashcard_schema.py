@@ -1,4 +1,4 @@
-from marshmallow import RAISE, Schema, ValidationError, fields, validates
+from marshmallow import RAISE, Schema, ValidationError, fields, validate, validates
 from app.utils.datetime_utils import iso_utc
 
 
@@ -55,6 +55,7 @@ class ReviewSubmitSchema(Schema):
         unknown = RAISE
 
     quality = fields.Integer(required=True, strict=True)
+    request_id = fields.String(validate=validate.Regexp(r"^[A-Za-z0-9._:-]{1,128}\Z"))
 
     @validates("quality")
     def validate_quality(self, value, **kwargs):
@@ -67,6 +68,9 @@ def serialize_flashcard(card) -> dict:
         "id": card.id,
         "user_id": card.user_id,
         "subject_id": card.subject_id,
+        "subject_name": card.subject_name,
+        "node_title": card.node_title,
+        "source_type": card.source_type,
         "node_id": card.node_id,
         "front": card.front,
         "back": card.back,

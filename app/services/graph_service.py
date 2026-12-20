@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.extensions import db
 from app.models.learning import ConceptEdge, ConceptNode, DocumentEdge, DocumentScan, Subject
 from app.repositories.graph_repository import GraphRepository
+from app.repositories import flashcard_job_repository
 from app.services.graph_errors import GraphServiceError
 from app.schemas.graph_schema import serialize_edge, serialize_node, serialize_scan, serialize_source
 from app.schemas.subject_schema import serialize_subject
@@ -409,7 +410,7 @@ class GraphService:
             node_by_key: dict[str, ConceptNode] = {n.canonical_key: n for n in existing_nodes}
             pre_existing_keys = {n.canonical_key for n in existing_nodes if not n.is_archived}
 
-            nodes_created = 0
+            new_nodes = []
             nodes_updated = 0
 
             raw_by_key = {}
@@ -443,7 +444,7 @@ class GraphService:
                     )
                     GraphRepository.add(created_node)
                     node_by_key[key] = created_node
-                    nodes_created += 1
+                    new_nodes.append(created_node)
 
             GraphRepository.flush()
 
@@ -466,6 +467,7 @@ class GraphService:
             key_by_id = {n.id: n.canonical_key for n in all_nodes}
             _refresh_graph(subject, all_nodes, all_edges, pre_existing_keys, config, warnings,
                            recompute=bool(config.get("AI_INTERNAL_API_KEY")) and values.get("recompute_layout", True))
+            job_id = flashcard_job_repository.enqueue(subject_id, [node.id for node in new_nodes], now)
             db.session.commit()
         except SQLAlchemyError as exc:
             db.session.rollback()
@@ -483,8 +485,14 @@ class GraphService:
             ),
             "nodes": [serialize_node(n, metrics.get(n.id), document_ids.get(n.id)) for n in all_nodes],
             "edges": [serialize_edge(e, key_by_id) for e in all_edges],
+            "flashcard_generation": {
+                "job_id": job_id,
+                "status": "PENDING" if job_id is not None else "SKIPPED",
+                "total_nodes": len(new_nodes),
+                "reason": None if job_id is not None else "NO_NEW_NODES",
+            },
             "stats": {
-                "nodes_created": nodes_created,
+                "nodes_created": len(new_nodes),
                 "nodes_updated": nodes_updated,
                 "edges_created": edges_created,
                 "total_nodes": len(all_nodes),

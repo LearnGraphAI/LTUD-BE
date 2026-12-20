@@ -34,6 +34,7 @@ def operation(action: str) -> dict:
     summary, request, response = {
         "preview": ("Generate editable flashcards without saving", "GenerateCards", "CardPreviewEnvelope"),
         "confirm": ("Save selected cards atomically and start SM-2", "ConfirmCards", "CardBatchEnvelope"),
+        "detail": ("Get one owned flashcard including its SM-2 schedule", None, "FlashcardEnvelope"),
         "edit": ("Edit a flashcard without resetting SM-2", "EditCard", "FlashcardEnvelope"),
         "remove": ("Delete one flashcard permanently", None, "CardDeletedEnvelope"),
     }[action]

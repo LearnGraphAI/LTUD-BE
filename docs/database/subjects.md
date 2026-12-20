@@ -50,6 +50,7 @@ CREATE TABLE subjects (
 | [concept_nodes](concept_nodes.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [concept_edges](concept_edges.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [study_sessions](study_sessions.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
+| [flashcard_generation_jobs](flashcard_generation_jobs.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [flashcards](flashcards.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [tutor_conversations](tutor_conversations.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 
