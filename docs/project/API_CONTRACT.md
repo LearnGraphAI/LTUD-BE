@@ -25,13 +25,13 @@ All `expires_in`, `refresh_expires_in`, `resend_after` and `Retry-After` values 
 
 ## Public routes
 
-| Method and route | Required JSON | Success | Data |
+| Method and route | Required JSON | HTTP result | Success data |
 | --- | --- | --- | --- |
 | POST `/auth/register` | `full_name`, `email`, `password`; optional `university`, `major` | 202 `OTP_SENT` | `challenge_id`, `expires_in`, `resend_after` |
 | POST `/auth/register/verify` | `challenge_id`, `otp` | 201 `REGISTER_SUCCESS` | `user` |
 | POST `/auth/otp/resend` | `challenge_id` | 202 `OTP_SENT` | new `challenge_id`, `expires_in`, `resend_after` |
 | POST `/auth/login` | `email`, `password` | 200 `LOGIN_SUCCESS` | `user`, `access_token`, `refresh_token`, `token_type`, `expires_in`, `refresh_expires_in` |
-| POST `/auth/password/forgot` | `email` | 202 `PASSWORD_RESET_REQUESTED` | `challenge_id`, `expires_in`, `resend_after` |
+| POST `/auth/password/forgot` | `email` | 202 `PASSWORD_RESET_REQUESTED` or 404 `USER_NOT_FOUND` | `challenge_id`, `expires_in`, `resend_after` |
 | POST `/auth/password/verify` | `challenge_id`, `otp` | 200 `OTP_VERIFIED` | `reset_token`, `expires_in` |
 | POST `/auth/password/reset` | `reset_token`, `new_password` | 200 `PASSWORD_RESET_SUCCESS` | null |
 
@@ -52,7 +52,7 @@ Resend request: `{"challenge_id":"opaque-challenge"}`. Response is the same `OTP
 
 Login request: `{"email":"student@example.com","password":"Example123"}`. Response: `{"success":true,"code":"LOGIN_SUCCESS","message":"Login success","data":{"user":{"id":"uuid-text","full_name":"Nguyen Van A","email":"student@example.com","avatar_url":null,"university":"PTIT","major":"Information Technology","auth_provider":"EMAIL","created_at":"2023-11-14T22:13:20.000Z"},"access_token":"access-jwt","refresh_token":"refresh-jwt","token_type":"Bearer","expires_in":900,"refresh_expires_in":604800},"errors":null,"meta":null}`. Login failures for absent, guest, unsupported, unverified and wrong-password accounts share `INVALID_CREDENTIALS`.
 
-Forgot request: `{"email":"student@example.com"}`. Response: `{"success":true,"code":"PASSWORD_RESET_REQUESTED","message":"Password recovery requested","data":{"challenge_id":"opaque-challenge","expires_in":300,"resend_after":60},"errors":null,"meta":null}`. The same status, keys and message are returned for nonexistent or ineligible email. No OTP is sent to those addresses.
+Forgot request: `{"email":"student@example.com"}`. When the address belongs to a verified EMAIL account with a password, the response is `{"success":true,"code":"PASSWORD_RESET_REQUESTED","message":"Password recovery requested","data":{"challenge_id":"opaque-challenge","expires_in":300,"resend_after":60},"errors":null,"meta":null}`. Otherwise the endpoint returns 404 `USER_NOT_FOUND` with null `data` and creates no challenge.
 
 Recovery verify request: `{"challenge_id":"opaque-challenge","otp":"012345"}`. Response: `{"success":true,"code":"OTP_VERIFIED","message":"Otp verified","data":{"reset_token":"opaque-reset-token","expires_in":600},"errors":null,"meta":null}`. Keep the reset token only until reset succeeds or expires.
 
@@ -79,6 +79,7 @@ Refresh response example: `{"success":true,"code":"TOKEN_REFRESHED","message":"T
 | 400 | `INVALID_REQUEST` | Malformed or non-JSON object request |
 | 422 | `VALIDATION_ERROR` | Missing, invalid or extra field |
 | 409 | `EMAIL_ALREADY_EXISTS` | Register or final verification conflict |
+| 404 | `USER_NOT_FOUND` | Email has no verified password account for recovery |
 | 401 | `INVALID_CREDENTIALS` | Generic login failure |
 | 400 | `OTP_INVALID`, `OTP_EXPIRED`, `OTP_ALREADY_USED` | Challenge unusable, expired or consumed |
 | 429 | `OTP_ATTEMPTS_EXCEEDED`, `RATE_LIMITED` | OTP attempts exhausted or request limit |
@@ -87,13 +88,13 @@ Refresh response example: `{"success":true,"code":"TOKEN_REFRESHED","message":"T
 | 503 | `EMAIL_SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE`, `SERVICE_UNAVAILABLE` | Mail, database or secret configuration unavailable |
 | 500 | `INTERNAL_ERROR` | Sanitized unexpected error |
 
-Error example: `{"success":false,"code":"OTP_INVALID","message":"Otp invalid","data":null,"errors":null,"meta":null}`. Default OTP lifetime 300 seconds; resend cooldown 60 seconds; 5 failed attempts per challenge; 5 OTP requests per email/purpose/hour and 30 per IP/purpose/hour; 20 verifications per email/purpose/hour and 100 per IP/purpose/hour; 10 failed logins per email/15 minutes and 50 per IP/15 minutes. These limits and token durations are server configurable. Registration deliberately reveals existing account email with 409; rate limits mitigate abuse. Recovery uses synchronous SMTP, so response timing can still differ between real and dummy challenges; the public body and status are identical.
+Error example: `{"success":false,"code":"OTP_INVALID","message":"Otp invalid","data":null,"errors":null,"meta":null}`. Default OTP lifetime 300 seconds; resend cooldown 60 seconds; 5 failed attempts per challenge; 5 OTP requests per email/purpose/hour and 30 per IP/purpose/hour; 20 verifications per email/purpose/hour and 100 per IP/purpose/hour; 10 failed logins per email/15 minutes and 50 per IP/15 minutes. These limits and token durations are server configurable. Registration and password recovery expose account availability. Password recovery applies its per-email and per-IP request limits before looking up the account.
 
 ## Android screen flow
 
 1. `RegisterActivity`: submit full name, email, password, university and major in the initial registration request; save `challenge_id`, show OTP, verify using only challenge ID and OTP, then open `LoginActivity`.
 2. `LoginActivity`: submit credentials, securely save both JWTs, enter the authenticated main screen.
-3. `ForgotPasswordActivity`: submit email, show generic accepted result, verify OTP, hold reset token briefly, reset, then return to login.
+3. `ForgotPasswordActivity`: submit email and show the email field error on `USER_NOT_FOUND`. On success, verify OTP, hold the reset token briefly, reset, then return to login.
 4. OTP screen: on resend use the new server challenge ID and `resend_after`; never generate or validate OTP locally.
 5. Session: send access JWT to protected routes, rotate both tokens together on refresh, clear local session after unrecoverable auth failure or logout. Keep guest state separate. Do not log passwords, OTPs or tokens or save tokens in plaintext preferences.
 

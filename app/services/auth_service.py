@@ -148,10 +148,10 @@ class AuthService:
         email = data["email"]
         _limit("otp_request", email, "PASSWORD_RESET", ip, setting("OTP_MAX_REQUESTS_PER_EMAIL_HOUR"), setting("OTP_MAX_REQUESTS_PER_IP_HOUR"))
         user = AuthRepository.user_by_email(email)
-        eligible = bool(user and user.auth_provider == "EMAIL" and user.email_verified_at and user.password_hash)
-        challenge, otp = _challenge(email, "PASSWORD_RESET", user_id=user.id if eligible else None, dummy=not eligible)
-        if eligible:
-            _deliver(challenge, otp, generic=True)
+        if not (user and user.auth_provider == "EMAIL" and user.email_verified_at and user.password_hash):
+            raise AuthError("USER_NOT_FOUND", 404, "Email is not registered")
+        challenge, otp = _challenge(email, "PASSWORD_RESET", user_id=user.id)
+        _deliver(challenge, otp, generic=True)
         return _issued(challenge)
 
     @staticmethod

@@ -95,21 +95,14 @@ def test_registration_login_session_and_reset(auth):
     assert client.get("/api/v1/auth/me", headers=access).json["code"] == "TOKEN_REVOKED"
     tokens = login(client)
     access = {"Authorization": "Bearer " + tokens["access_token"]}
-    forgot = client.post("/api/v1/auth/password/forgot", json={"email": "A@Example.com"})
+    forgot = client.post("/api/v1/auth/password/forgot", json={"email": " A@Example.com "})
+    assert forgot.status_code == 202
     first_recovery_otp = delivered[-1][2]
     clock[0] += timedelta(milliseconds=1)
     newer = client.post("/api/v1/auth/password/forgot", json={"email": "a@example.com"})
     assert newer.status_code == 202
     assert client.post("/api/v1/auth/password/verify", json={"challenge_id": forgot.json["data"]["challenge_id"], "otp": first_recovery_otp}).json["code"] == "OTP_INVALID"
     forgot = newer
-    dummy = client.post("/api/v1/auth/password/forgot", json={"email": "nobody@example.com"})
-    assert forgot.status_code == dummy.status_code == 202
-    assert forgot.json["message"] == dummy.json["message"]
-    assert set(forgot.json["data"]) == set(dummy.json["data"])
-    assert client.post("/api/v1/auth/password/verify", json={"challenge_id": dummy.json["data"]["challenge_id"], "otp": "000000"}).json["code"] == "OTP_INVALID"
-    for _ in range(4):
-        dummy_failure = client.post("/api/v1/auth/password/verify", json={"challenge_id": dummy.json["data"]["challenge_id"], "otp": "000000"})
-    assert dummy_failure.json["code"] == "OTP_ATTEMPTS_EXCEEDED"
     grant = client.post("/api/v1/auth/password/verify", json={"challenge_id": forgot.json["data"]["challenge_id"], "otp": delivered[-1][2]})
     assert grant.status_code == 200
     reset_token = grant.json["data"]["reset_token"]
@@ -197,19 +190,49 @@ def test_leading_zero_purpose_and_expired_jwt(auth, monkeypatch):
     assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + expired}).json["code"] == "TOKEN_EXPIRED"
 
 
-def test_recovery_delivery_failure_is_generic(auth, monkeypatch):
+@pytest.mark.parametrize("registration_pending", [False, True])
+def test_recovery_rejects_email_without_verified_account(auth, registration_pending):
+    client, delivered, _, app = auth
+    if registration_pending:
+        register(client, delivered, "nobody@example.com")
+    response = client.post("/api/v1/auth/password/forgot", json={"email": " Nobody@Example.com "})
+    assert response.status_code == 404
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json == {
+        "success": False,
+        "code": "USER_NOT_FOUND",
+        "message": "Email is not registered",
+        "data": None,
+        "errors": None,
+        "meta": None,
+    }
+    assert all(purpose != "RESET" for purpose, _, _ in delivered)
+    with app.app_context():
+        assert OtpChallenge.query.filter_by(purpose="PASSWORD_RESET").count() == 0
+
+
+def test_recovery_rate_limits_unregistered_email(auth):
+    client, _, _, app = auth
+    app.config["OTP_MAX_REQUESTS_PER_EMAIL_HOUR"] = 1
+    response = client.post("/api/v1/auth/password/forgot", json={"email": "nobody@example.com"})
+    assert response.status_code == 404
+    retry = client.post("/api/v1/auth/password/forgot", json={"email": " NOBODY@EXAMPLE.COM "})
+    assert retry.status_code == 429
+    assert retry.json["code"] == "RATE_LIMITED"
+    assert int(retry.headers["Retry-After"]) > 0
+
+
+def test_recovery_delivery_failure_keeps_accepted_response(auth, monkeypatch):
     client, delivered, clock, app = auth
     account(client, delivered)
     def fail(*args):
         raise EmailDeliveryError()
     monkeypatch.setattr(EmailService, "send_password_reset_otp", fail)
     real = client.post("/api/v1/auth/password/forgot", json={"email": "a@example.com"})
-    dummy = client.post("/api/v1/auth/password/forgot", json={"email": "nobody@example.com"})
-    assert real.status_code == dummy.status_code == 202
-    assert real.json["message"] == dummy.json["message"]
+    assert real.status_code == 202
+    assert real.json["code"] == "PASSWORD_RESET_REQUESTED"
     clock[0] += timedelta(milliseconds=61000)
     assert client.post("/api/v1/auth/otp/resend", json={"challenge_id": real.json["data"]["challenge_id"]}).status_code == 202
-    assert client.post("/api/v1/auth/otp/resend", json={"challenge_id": dummy.json["data"]["challenge_id"]}).status_code == 202
 
 
 def test_reset_grant_expiry(auth):

@@ -104,7 +104,7 @@ def login():
 
 @auth_bp.post("/auth/password/forgot")
 def forgot():
-    """Request a recovery code; response does not disclose account existence.
+    """Request a recovery code for a verified email account.
     ---
     tags: [Auth]
     consumes: [application/json]
@@ -116,10 +116,22 @@ def forgot():
           type: object
           required: [email]
           properties:
-            email: {type: string, format: email}
+            email: {type: string, format: email, maxLength: 320, description: Trimmed and lowercased}
     responses:
-      202: {description: PASSWORD_RESET_REQUESTED, schema: {$ref: '#/definitions/Envelope'}}
+      202:
+        description: PASSWORD_RESET_REQUESTED; data contains challenge_id, expires_in and resend_after
+        schema: {$ref: '#/definitions/Envelope'}
+        examples:
+          application/json: {success: true, code: PASSWORD_RESET_REQUESTED, message: Password recovery requested, data: {challenge_id: opaque-challenge, expires_in: 300, resend_after: 60}, errors: null, meta: null}
+      400: {description: INVALID_REQUEST, schema: {$ref: '#/definitions/Envelope'}}
+      404:
+        description: USER_NOT_FOUND; email has no verified password account
+        schema: {$ref: '#/definitions/Envelope'}
+        examples:
+          application/json: {success: false, code: USER_NOT_FOUND, message: Email is not registered, data: null, errors: null, meta: null}
+      422: {description: VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
       429: {description: RATE_LIMITED, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE or SERVICE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
     """
     return AuthController.forgot()
 
