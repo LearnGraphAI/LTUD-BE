@@ -1,7 +1,8 @@
 # PostgreSQL Schema Registry
 
 - Database: `learngraph_db`; schema: `public`; engine: PostgreSQL 17.
-- Fresh database: `docker/init/001_schema.sql` creates 21 application tables and records `0013_adaptive_cards` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Fresh database: `docker/init/001_schema.sql` creates 21 application tables and records `0014_merge_legacy_quiz` in `alembic_version` within the same transaction. Never stamp a fresh snapshot again.
+- Revision `0014_merge_legacy_quiz` joins the historical local `0013_remove_quiz_management` revision with the flashcard chain. The original historical migration file is unavailable; its reconstructed revision has no schema operations. Databases at that revision receive `0012_flashcard_flow` and `0013_adaptive_cards` during upgrade.
 - Revision `0013_adaptive_cards` adds generation_slot to [flashcards](flashcards.md) and failed_nodes to [generation jobs](flashcard_generation_jobs.md). Backfill failed_nodes from historical job counters. Keep existing cards in slot 1.
 - Revision `0012_flashcard_flow` adds graph generation jobs, card provenance, SM-2 events and account reminder settings. Existing cards retain their schedules.
 - Revision `0011_tutor_practice` adds nullable practice state to [tutor conversations](tutor_conversations.md). Existing threads start with no exercise.
