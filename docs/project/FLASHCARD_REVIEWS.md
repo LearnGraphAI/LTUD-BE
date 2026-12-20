@@ -59,7 +59,7 @@ GET `/reviews/reminder` returns the account setting. PUT `/reviews/reminder` rep
 {"enabled":true,"time":"20:00","timezone":"Asia/Ho_Chi_Minh"}
 ```
 
-Android schedules or cancels a local notification after saving, checks the due queue at reminder time when online, and makes no request on Cancel. The backend only synchronizes settings. No FCM delivery is included.
+The backend stores the preference. Notification delivery requires Android integration. When implementing reminders, schedule or cancel the local notification after a successful save, check due cards at reminder time when online and skip the request on Cancel. The backend does not send FCM notifications.
 
 ## Errors
 
