@@ -141,6 +141,46 @@ class DocumentEdge(db.Model):
     created_at = db.Column(TIMESTAMP, nullable=False, default=utc_now)
 
 
+class Quiz(db.Model):
+    __tablename__ = "quizzes"
+    __table_args__ = (
+        db.Index("idx_quizzes_subject_created", "subject_id", "created_at"),
+        db.CheckConstraint("source_type IN ('SUBJECT','DOCUMENT','CONCEPT','KNOWLEDGE_GAPS')"),
+        db.CheckConstraint("question_count IN (5,10)"),
+        db.CheckConstraint("difficulty BETWEEN 1 AND 3"),
+    )
+
+    id = db.Column(db.Text, primary_key=True)
+    subject_id = db.Column(BIGINT_ID, db.ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False)
+    title = db.Column(db.Text, nullable=False)
+    source_type = db.Column(db.Text, nullable=False)
+    source_config = db.Column(JSON_VARIANT, nullable=False)
+    question_count = db.Column(db.Integer, nullable=False)
+    difficulty = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(TIMESTAMP, nullable=False)
+    deleted_at = db.Column(TIMESTAMP)
+
+
+class QuizSession(db.Model):
+    __tablename__ = "quiz_sessions"
+    __table_args__ = (
+        db.UniqueConstraint("quiz_id", "number", name="uq_quiz_session_number"),
+        db.CheckConstraint("number > 0"),
+        db.CheckConstraint("points BETWEEN 0 AND 1000"),
+        db.CheckConstraint("(completed_at IS NULL) = (points IS NULL)"),
+        db.Index("uq_quiz_open", "quiz_id", unique=True,
+                 postgresql_where=db.text("completed_at IS NULL"), sqlite_where=db.text("completed_at IS NULL")),
+    )
+
+    id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
+    quiz_id = db.Column(db.Text, db.ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False)
+    number = db.Column(db.Integer, nullable=False)
+    started_at = db.Column(TIMESTAMP, nullable=False)
+    completed_at = db.Column(TIMESTAMP)
+    points = db.Column(db.Integer)
+    mastery_snapshot = db.Column(JSON_VARIANT, nullable=False)
+
+
 class DiagnosticQuestion(db.Model):
     __tablename__ = "diagnostic_questions"
     __table_args__ = (
@@ -148,7 +188,9 @@ class DiagnosticQuestion(db.Model):
         db.CheckConstraint("difficulty BETWEEN 1 AND 3", name="diagnostic_questions_difficulty_check"),
         db.Index("idx_questions_node", "node_id"),
         db.Index("idx_questions_quiz", "quiz_id"),
-        db.UniqueConstraint("probe_for_question_id", "node_id", name="uq_question_probe_node"),
+        db.Index("uq_question_probe_node", "probe_for_question_id", "node_id", unique=True,
+                 postgresql_where=db.text("probe_session_id IS NULL"), sqlite_where=db.text("probe_session_id IS NULL")),
+        db.UniqueConstraint("probe_session_id", "probe_for_question_id", "node_id", name="uq_session_probe"),
     )
 
     id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
@@ -157,6 +199,7 @@ class DiagnosticQuestion(db.Model):
     created_at = db.Column(TIMESTAMP)
     parent_question_id = db.Column(BIGINT_ID, db.ForeignKey("diagnostic_questions.id", ondelete="SET NULL"), unique=True)
     probe_for_question_id = db.Column(BIGINT_ID, db.ForeignKey("diagnostic_questions.id", ondelete="SET NULL"))
+    probe_session_id = db.Column(BIGINT_ID, db.ForeignKey("quiz_sessions.id", ondelete="CASCADE"))
     probe_reason = db.Column(db.Text)
     question_text = db.Column(db.Text, nullable=False)
     question_type = db.Column(db.Text, nullable=False, default="MCQ", server_default="MCQ")
@@ -172,16 +215,20 @@ class QuizAttempt(db.Model):
         db.Index("idx_attempts_node_time", "node_id", db.desc("timestamp")),
         db.CheckConstraint("score BETWEEN 0 AND 100 AND is_correct = (score = 100)", name="ck_attempt_score"),
         db.Index("uq_scored_question", "question_id", unique=True,
-                 postgresql_where=db.text("score IS NOT NULL"), sqlite_where=db.text("score IS NOT NULL")),
+                 postgresql_where=db.text("score IS NOT NULL AND session_id IS NULL"),
+                 sqlite_where=db.text("score IS NOT NULL AND session_id IS NULL")),
+        db.UniqueConstraint("session_id", "question_id", name="uq_session_answer"),
     )
 
     id = db.Column(BIGINT_ID, primary_key=True, autoincrement=True)
     node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="CASCADE"), nullable=False)
     question_id = db.Column(BIGINT_ID, db.ForeignKey("diagnostic_questions.id", ondelete="CASCADE"), nullable=False)
+    session_id = db.Column(BIGINT_ID, db.ForeignKey("quiz_sessions.id", ondelete="CASCADE"))
     user_answer = db.Column(db.Text, nullable=False)
     score = db.Column(db.Integer)
     is_correct = db.Column(db.Boolean, nullable=False)
     ai_feedback = db.Column(db.Text, nullable=True)
+    feedback_details = db.Column(SUMMARY_JSON, nullable=True)
     root_cause_node_id = db.Column(BIGINT_ID, db.ForeignKey("concept_nodes.id", ondelete="SET NULL"), nullable=True)
     mistake_analysis = db.Column(db.Text)
     timestamp = db.Column(TIMESTAMP, nullable=False)

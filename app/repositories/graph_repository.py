@@ -7,7 +7,7 @@ from app.models.flashcard import Flashcard
 from app.models.user import User
 from app.models.learning import (
     ConceptEdge, ConceptNode, DiagnosticQuestion, DocumentConcept, DocumentEdge, DocumentScan,
-    PendingStorageDeletion, QuizAttempt, StudySession, Subject,
+    PendingStorageDeletion, Quiz, QuizAttempt, StudySession, Subject,
 )
 
 
@@ -121,6 +121,8 @@ class GraphRepository:
         if not candidates:
             return set()
         attempts = select(QuizAttempt.node_id).where(QuizAttempt.node_id.in_(candidates)).union(
+            select(DiagnosticQuestion.node_id).join(Quiz, Quiz.id == DiagnosticQuestion.quiz_id)
+            .where(Quiz.subject_id == subject_id, DiagnosticQuestion.node_id.in_(candidates)),
             select(QuizAttempt.root_cause_node_id).where(QuizAttempt.root_cause_node_id.in_(candidates)),
             select(DiagnosticQuestion.node_id).join(QuizAttempt, QuizAttempt.question_id == DiagnosticQuestion.id)
             .where(DiagnosticQuestion.node_id.in_(candidates)),

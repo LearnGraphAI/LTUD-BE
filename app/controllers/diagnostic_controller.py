@@ -14,20 +14,27 @@ from app.services.graph_errors import GraphServiceError
 from app.utils.response import error_response, success_response
 
 
-def _endpoint(operation):
+def _endpoint(operation=None, *, paginated=False):
+    if operation is None:
+        return lambda fn: _endpoint(fn, paginated=paginated)
+
     @wraps(operation)
-    def run(subject_id, quiz_id=None, *, attempt_id=None):
+    def run(subject_id, quiz_id=None, *, attempt_id=None, session_id=None):
         try:
-            if not 1 <= subject_id <= MAX_ID:
+            if subject_id is not None and not 1 <= subject_id <= MAX_ID:
                 raise ValidationError("Invalid subject ID.", "subject_id")
             if quiz_id is not None and not re.fullmatch("[0-9a-f]{32}", quiz_id):
                 raise ValidationError("Invalid quiz ID.", "quiz_id")
             if attempt_id is not None and not 1 <= attempt_id <= MAX_ID:
                 raise ValidationError("Invalid attempt ID.", "attempt_id")
-            if request.args and (request.method not in ("GET", "HEAD") or quiz_id is not None or attempt_id is not None):
+            if session_id is not None and not 1 <= session_id <= MAX_ID:
+                raise ValidationError("Invalid session ID.", "session_id")
+            if request.args and (request.method not in ("GET", "HEAD") or attempt_id is not None
+                                 or (quiz_id is not None and not paginated)):
                 raise ValidationError("Unexpected query parameters.")
             resource_id = attempt_id if attempt_id is not None else quiz_id
-            response, status = operation(get_jwt_identity(), subject_id, resource_id)
+            kwargs = {"session_id": session_id} if session_id is not None else {}
+            response, status = operation(get_jwt_identity(), subject_id, resource_id, **kwargs)
             response.headers["Cache-Control"] = "private, no-store"
             return response, status
         except ValidationError as exc:

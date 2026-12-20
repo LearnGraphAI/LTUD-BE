@@ -217,13 +217,15 @@ Mở **Servers → LearnGraph PostgreSQL → Databases → learngraph_db → Sch
 | [flashcards](docs/database/flashcards.md) | Thẻ ôn tập và lịch ôn |
 | [concept_nodes](docs/database/concept_nodes.md) | Khái niệm và mức độ thông thạo |
 | [concept_edges](docs/database/concept_edges.md) | Quan hệ giữa các khái niệm |
+| [quizzes](docs/database/quizzes.md) | Đề luyện tập cố định theo môn |
+| [quiz_sessions](docs/database/quiz_sessions.md) | Lượt làm, điểm và thay đổi Mastery |
 | [diagnostic_questions](docs/database/diagnostic_questions.md) | Câu hỏi chẩn đoán |
 | [quiz_attempts](docs/database/quiz_attempts.md) | Lịch sử trả lời và truy vết lỗi |
 | [study_sessions](docs/database/study_sessions.md) | Phiên học phục hồi |
 
 ### Chọn cách thiết lập PostgreSQL
 
-Hai cách cùng đưa database đến revision `0013_adaptive_cards`. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử. Xem [phân tích lỗi và lộ trình học](docs/project/LEARNING_PATH.md) để kiểm chứng kiến thức tiên quyết sau khi trả lời sai.
+Hai cách cùng đưa database đến revision `0015_quiz_feedback`. Xem [Quiz AI và lịch sử từng lượt](docs/project/PRACTICE_QUIZZES.md) để tạo, tiếp tục và làm lại cùng đề. Chạy lệnh từ thư mục `LTUD-BE`. Xem [API kiểm tra kiến thức](docs/project/API_CONTRACT.md#diagnostic-quizzes-access-jwt-subject-owner-only) để tạo đề, nộp câu trả lời và đọc lịch sử. Xem [phân tích lỗi và lộ trình học](docs/project/LEARNING_PATH.md) để kiểm chứng kiến thức tiên quyết sau khi trả lời sai.
 
 | Nhu cầu | Cách thực hiện |
 |---|---|
@@ -305,7 +307,7 @@ Kiểm tra bản sao lưu và revision hiện tại. Với database đã có rev
 .\.venv\Scripts\python.exe -m flask --app run:app db current
 ```
 
-Kết quả mong đợi là `0013_adaptive_cards (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề, điểm, phân tích lỗi và hội thoại Tutor. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
+Kết quả mong đợi là `0015_quiz_feedback (head)`. Alembic tự chạy phần còn thiếu từ hai nhánh `0004_flashcards_table` và `0006_scan_previews` trước khi bổ sung các trường cho đề, điểm, phân tích lỗi và hội thoại Tutor. Lần chạy tiếp theo ở cùng revision sẽ không áp dụng lại các migration. Có thể dùng [docker/verify.sql](docker/verify.sql) để kiểm tra bảng, cột, khóa và index.
 
 Nếu `db current` không có kết quả với DB cũ, kiểm tra đúng database, backup và lịch sử schema trước khi tiếp tục. Chỉ với DB cũ chưa dùng Alembic đã xác minh khớp baseline `0001_baseline`, chạy `.\.venv\Scripts\python.exe -m flask --app run:app db stamp 0001_baseline` một lần rồi nâng cấp. Không stamp lại DB có revision. Bản nâng cấp từ hệ thống cũ giữ lại cột `image_path` nếu có. Một số migration chặn downgrade để bảo vệ dữ liệu, nên dùng bản sao lưu đã kiểm tra khi cần phục hồi.
 

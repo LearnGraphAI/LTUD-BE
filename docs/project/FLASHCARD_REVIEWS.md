@@ -4,7 +4,7 @@ Use the access JWT and prefix /api/v1. The [common envelope](API_CONTRACT.md) ap
 
 ## Startup
 
-- Install requirements (including tzdata for local calendar dates on Windows). Upgrade versioned databases with `python -m flask --app run:app db upgrade` to revision `0013_adaptive_cards` before starting the API or worker. Stop old workers during migration and deploy LTUD-AI with AUTO_GRAPH support before restarting workers. The migration preserves existing cards, schedules and job progress. Downgrade refuses to discard multi-card history.
+- Install requirements (including tzdata for local calendar dates on Windows). Upgrade versioned databases with `python -m flask --app run:app db upgrade` to revision `0015_quiz_feedback` before starting the API or worker. Stop old workers during migration and deploy LTUD-AI with AUTO_GRAPH support before restarting workers. The migration preserves existing cards, schedules and job progress. Downgrade refuses to discard multi-card history.
 - `python run.py` starts the worker in the serving process. For WSGI or Flask CLI deployments, run `python -m flask --app run:app flashcards-worker` separately under a process supervisor. Configure DATABASE_URL, AI_SERVICE_URL and AI_INTERNAL_API_KEY in both processes. A worker without AI configuration exits and queued jobs remain pending.
 - The worker calls the existing LTUD-AI service and therefore can incur model usage. Use a separate automatic quota bucket per account with DIAGNOSTIC_QUIZZES_PER_HOUR as the threshold. Wait for the quota window before retrying. No Redis queue, external task library or push provider is required.
 

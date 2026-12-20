@@ -7,6 +7,7 @@ from redis import Redis
 
 from app.schemas.graph_swagger import GRAPH_DEFINITIONS
 from app.schemas.diagnostic_swagger import DIAGNOSTIC_DEFINITIONS
+from app.schemas.quiz_swagger import PRACTICE_DEFINITIONS
 from app.schemas.review_swagger import REVIEW_DEFINITIONS
 from app.schemas.flashcard_swagger import FLASHCARD_DEFINITIONS
 from app.schemas.study_swagger import STUDY_DEFINITIONS
@@ -64,6 +65,7 @@ swagger = Swagger(template={
     "definitions": {
         **GRAPH_DEFINITIONS,
         **DIAGNOSTIC_DEFINITIONS,
+        **PRACTICE_DEFINITIONS,
         **STUDY_DEFINITIONS,
         **TUTOR_DEFINITIONS,
         **FLASHCARD_DEFINITIONS,

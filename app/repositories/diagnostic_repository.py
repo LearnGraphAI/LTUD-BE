@@ -4,7 +4,7 @@ from sqlalchemy import Row, Select, and_, func, select
 from sqlalchemy.orm import aliased
 
 from app.extensions import db
-from app.models.learning import ConceptEdge, ConceptNode, DiagnosticQuestion, DocumentConcept, QuizAttempt, Subject
+from app.models.learning import ConceptEdge, ConceptNode, DiagnosticQuestion, DocumentConcept, Quiz, QuizAttempt, Subject
 
 
 def subject(subject_id: int, lock: bool = False) -> Subject | None:
@@ -26,12 +26,16 @@ def source_nodes(subject_id: int, selection: dict) -> list:
     return db.session.execute(stmt.order_by(ConceptNode.id).limit(51)).all()
 
 
-def _questions(subject_id: int) -> Select:
+def _questions(subject_id: int, session_id: int | None = None, *, all_attempts: bool = False) -> Select:
+    scope = [] if all_attempts else [QuizAttempt.session_id == session_id]
+    legacy = []
+    if not all_attempts and session_id is None:
+        legacy.append(~select(Quiz.id).where(Quiz.id == DiagnosticQuestion.quiz_id).exists())
     return (select(DiagnosticQuestion, ConceptNode, QuizAttempt)
             .join(ConceptNode, DiagnosticQuestion.node_id == ConceptNode.id)
             .outerjoin(QuizAttempt, and_(QuizAttempt.question_id == DiagnosticQuestion.id,
-                                         QuizAttempt.node_id == ConceptNode.id, QuizAttempt.score.is_not(None)))
-            .where(ConceptNode.subject_id == subject_id, DiagnosticQuestion.quiz_id.is_not(None)))
+                                         QuizAttempt.node_id == ConceptNode.id, QuizAttempt.score.is_not(None), *scope))
+            .where(ConceptNode.subject_id == subject_id, DiagnosticQuestion.quiz_id.is_not(None), *legacy))
 
 
 def quiz(subject_id: int, quiz_id: str) -> list:
@@ -39,23 +43,28 @@ def quiz(subject_id: int, quiz_id: str) -> list:
                               .order_by(DiagnosticQuestion.id)).all()
 
 
-def question(subject_id: int, quiz_id: str, question_id: int) -> Row | None:
+def question(subject_id: int, quiz_id: str, question_id: int, session_id: int | None = None) -> Row | None:
     child = aliased(DiagnosticQuestion)
-    stmt = (_questions(subject_id).add_columns(child)
+    stmt = (_questions(subject_id, session_id).add_columns(child)
             .outerjoin(child, and_(child.parent_question_id == DiagnosticQuestion.id,
                                    child.quiz_id == quiz_id, child.node_id == ConceptNode.id))
             .where(DiagnosticQuestion.quiz_id == quiz_id, DiagnosticQuestion.id == question_id))
-    return db.session.execute(stmt).one_or_none()
+    if session_id is not None:
+        stmt = stmt.where(DiagnosticQuestion.parent_question_id.is_(None),
+                          DiagnosticQuestion.probe_for_question_id.is_(None)
+                          | (DiagnosticQuestion.probe_session_id == session_id))
+    return db.session.execute(stmt.execution_options(populate_existing=True)).one_or_none()
 
 
 def attempt(subject_id: int, attempt_id: int) -> Row | None:
-    return db.session.execute(_questions(subject_id).where(QuizAttempt.id == attempt_id)
+    return db.session.execute(_questions(subject_id, all_attempts=True).where(QuizAttempt.id == attempt_id)
                               .execution_options(populate_existing=True)).one_or_none()
 
 
-def probes(subject_id: int, quiz_id: str, source_id: int) -> list:
-    stmt = _questions(subject_id).where(DiagnosticQuestion.quiz_id == quiz_id,
-                                        DiagnosticQuestion.probe_for_question_id == source_id)
+def probes(subject_id: int, quiz_id: str, source_id: int, session_id: int | None = None) -> list:
+    stmt = _questions(subject_id, session_id).where(
+        DiagnosticQuestion.probe_session_id == session_id, DiagnosticQuestion.quiz_id == quiz_id,
+        DiagnosticQuestion.probe_for_question_id == source_id)
     return db.session.execute(stmt.order_by(DiagnosticQuestion.id)).all()
 
 
@@ -90,13 +99,18 @@ def history(subject_id: int, page: int, limit: int) -> tuple[list, int]:
     return db.session.execute(stmt).all(), total
 
 
-def prior_evidence(node_id: int, key: str) -> list[dict]:
+def prior_evidence(node_id: int, key: str, exclude: int | None = None) -> list[dict]:
     # Reserve the final slot in the AI contract for the new submission.
-    stmt = (select(QuizAttempt.question_id, QuizAttempt.score)
-            .join(DiagnosticQuestion, QuizAttempt.question_id == DiagnosticQuestion.id)
-            .where(QuizAttempt.node_id == node_id, DiagnosticQuestion.node_id == node_id,
-                   QuizAttempt.score.is_not(None))
-            .order_by(QuizAttempt.timestamp.desc(), QuizAttempt.id.desc()).limit(999))
+    # A retake replaces the previous observation for this question without erasing history.
+    rank = func.row_number().over(partition_by=QuizAttempt.question_id,
+                                  order_by=(QuizAttempt.timestamp.desc(), QuizAttempt.id.desc()))
+    latest = (select(QuizAttempt.question_id, QuizAttempt.score, QuizAttempt.timestamp, QuizAttempt.id,
+                     rank.label("position"))
+              .join(DiagnosticQuestion, QuizAttempt.question_id == DiagnosticQuestion.id)
+              .where(QuizAttempt.node_id == node_id, DiagnosticQuestion.node_id == node_id,
+                     QuizAttempt.score.is_not(None), QuizAttempt.question_id != exclude).subquery())
+    stmt = (select(latest.c.question_id, latest.c.score).where(latest.c.position == 1)
+            .order_by(latest.c.timestamp.desc(), latest.c.id.desc()).limit(999))
     return [{"question_id": row.question_id, "canonical_key": key, "score": row.score}
             for row in db.session.execute(stmt)]
 

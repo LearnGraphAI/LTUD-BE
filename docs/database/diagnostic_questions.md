@@ -6,11 +6,11 @@
 - Baseline: `docker/init/001_schema.sql`
 - ORM model: `app/models/learning.py` (`DiagnosticQuestion`).
 - Migration revision: `0008_diagnostics` adds quiz grouping, creation time and follow-up links.
-- Revision `0009_root_cause` adds prerequisite MCQs. Set `probe_for_question_id` to the failed question in the same quiz and `probe_reason` to the hypothesis. Keep `parent_question_id` null for these probes. Limit each source to one probe per prerequisite.
+- Revision `0009_root_cause` adds prerequisite MCQs. Set `probe_for_question_id` to the failed question in the same quiz and `probe_reason` to the hypothesis. Keep `parent_question_id` null for these probes. Revision `0014_quiz_sessions` limits each source to one probe per prerequisite within its session. Legacy probes use null session IDs. Practice papers share the text quiz_id with [quizzes](quizzes.md) by service convention. This is not a foreign key because legacy and study quizzes have no paper record.
 
 ## Purpose and invariants
 
-Group new questions by server-generated quiz_id within one subject. Keep legacy quiz_id and created_at null. For a follow-up, require the same node and quiz as the parent. Preserve at most one direct child per question. MCQ options_json contains four strings in A–D order. Open questions have null options. Keep correct_answer and explanation private.
+Group new questions by server-generated quiz_id within one subject. Keep legacy quiz_id and created_at null. For a follow-up, require the same node and quiz as the parent. Preserve at most one direct child per question. MCQ options_json contains four strings in A–D order. Open questions have null options. Hide answer keys until graded or session completion. Legacy public questions always omit them.
 
 ## Columns, keys and constraints (authoritative baseline DDL)
 
@@ -23,7 +23,8 @@ CREATE TABLE diagnostic_questions (
     parent_question_id BIGINT UNIQUE REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
     probe_for_question_id BIGINT REFERENCES diagnostic_questions(id) ON DELETE SET NULL,
     probe_reason TEXT,
-    CONSTRAINT uq_question_probe_node UNIQUE (probe_for_question_id, node_id),
+    probe_session_id BIGINT REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    CONSTRAINT uq_session_probe UNIQUE (probe_session_id, probe_for_question_id, node_id),
     question_text TEXT NOT NULL,
     question_type TEXT NOT NULL DEFAULT 'MCQ' CHECK (question_type IN ('MCQ', 'SOCRATIC_OPEN')),
     options_json JSONB,
@@ -38,6 +39,7 @@ CREATE TABLE diagnostic_questions (
 
 | Related table | Source column | Target column | Cardinality (source to target) | On delete | On update |
 |---|---|---|---|---|---|
+| [quiz_sessions](quiz_sessions.md) | `probe_session_id` | `id` | optional N:1 | CASCADE | NO ACTION |
 | [concept_nodes](concept_nodes.md) | `node_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [diagnostic_questions](diagnostic_questions.md) | `parent_question_id` | `id` | optional 1:1 | SET NULL | NO ACTION |
 | [diagnostic_questions](diagnostic_questions.md) | `probe_for_question_id` | `id` | optional N:1 | SET NULL | NO ACTION |
@@ -53,6 +55,7 @@ CREATE TABLE diagnostic_questions (
 ## Indexes
 
 ```sql
+CREATE UNIQUE INDEX uq_question_probe_node ON diagnostic_questions(probe_for_question_id, node_id) WHERE probe_session_id IS NULL;
 CREATE INDEX idx_questions_node ON diagnostic_questions(node_id);
 CREATE INDEX idx_questions_quiz ON diagnostic_questions(quiz_id);
 ```

@@ -1,5 +1,7 @@
 """Public submissions and private, strictly checked LTUD-AI responses."""
 
+import re
+
 from marshmallow import Schema, ValidationError, fields, validate, validates_schema
 
 from app.utils.datetime_utils import iso_utc
@@ -94,7 +96,23 @@ class ProbeBatch(Schema):
 
 
 class GeneratedQuiz(Schema):
-    questions = fields.List(fields.Nested(PrivateQuestion), required=True, validate=validate.Length(min=3, max=5))
+    questions = fields.List(fields.Nested(PrivateQuestion), required=True, validate=validate.Length(min=3, max=10))
+
+
+class ReviewedQuiz(GeneratedQuiz):
+    standalone_checked = fields.Raw(required=True)
+
+    @validates_schema
+    def reviewed(self, data, **kwargs):
+        if data["standalone_checked"] is not True:
+            raise ValidationError("Quiz independence check missing.")
+        # Guard obvious cross-references even if the semantic check missed one.
+        for item in data["questions"]:
+            for value in [item["question_text"], *(item["options_json"] or [])]:
+                if re.search(r"\b(?:câu(?: hỏi)? (?:ở )?(?:trước|trên|tiếp theo)|"
+                             r"(?:như|theo|từ|ở) câu(?: hỏi)? (?:số )?\d+|"
+                             r"(?:previous|preceding|next) question)\b", normalized(value)):
+                    raise ValidationError("Quiz question refers to another question.")
 
 
 class Evidence(Schema):
@@ -108,6 +126,20 @@ class Evaluation(Schema):
     is_correct = fields.Boolean(required=True)
     ai_feedback = text_field()
     follow_up_question = fields.Nested(PrivateQuestion, required=True, allow_none=True)
+
+
+class DetailedEvaluation(Evaluation):
+    strengths = fields.List(text_field(1000), required=True, validate=validate.Length(max=5))
+    missing_points = fields.List(text_field(1000), required=True, validate=validate.Length(max=5))
+
+    @validates_schema
+    def check_details(self, data, **kwargs):
+        score = data["evidence"]["score"]
+        if bool(data["strengths"]) != (score > 0) or bool(data["missing_points"]) != (score < 100):
+            raise ValidationError("Feedback does not match score.")
+        points = data["strengths"] + data["missing_points"]
+        if len({normalized(p) for p in points}) != len(points):
+            raise ValidationError("Duplicate feedback points.")
 
 
 class Assessment(Schema):
@@ -130,7 +162,12 @@ def public_question(row, archived: bool) -> dict:
 
 
 def public_attempt(row) -> dict:
+    details = {}
+    if row.session_id is not None:
+        feedback = row.feedback_details or {}
+        details = {"strengths": feedback.get("strengths", []), "missing_points": feedback.get("missing_points", [])}
     return {
+        **details,
         "attempt_id": row.id, "question_id": row.question_id, "user_answer": row.user_answer,
         "is_correct": row.is_correct, "score": row.score, "ai_feedback": row.ai_feedback,
         "timestamp": iso_utc(row.timestamp),

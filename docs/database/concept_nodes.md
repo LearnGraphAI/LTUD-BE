@@ -15,7 +15,7 @@ Stores concepts and mastery state. The unique key is (subject_id, canonical_key)
 Read all linked scans through [document_concepts](document_concepts.md). The summary
 combines source notes and formula_latex holds the first non-empty source formula.
 When the final source disappears, remove incident edges and delete unstudied nodes. Archive
-nodes with mastery or review state, quiz attempts (including root causes), study session
+nodes with mastery or review state, practice questions, quiz attempts (including root causes), study session
 references or linked flashcards. Archived nodes retain history but are excluded from active
 graphs, coverage, gap counts, search, weak concepts, due reviews and extraction context.
 Reintroducing the same key in this subject reuses its ID and refreshes the content.

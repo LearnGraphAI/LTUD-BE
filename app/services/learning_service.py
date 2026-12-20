@@ -70,7 +70,7 @@ def _result(sid, row):
         raise GraphServiceError("Analysis was not found", "ANALYSIS_NOT_FOUND")
     suspects = LearningGraph(sid).suspects(node.id)
     probes = []
-    for probe, target, answer in repo.probes(sid, question.quiz_id, question.id):
+    for probe, target, answer in repo.probes(sid, question.quiz_id, question.id, attempt.session_id):
         if answer:
             state = "RULED_OUT" if answer.is_correct else "CONFIRMED"
         else:
@@ -118,6 +118,7 @@ def analyze(actor, sid, attempt_id, config):
         for data, reason in items:
             probe = _new_question(data, ids[data["canonical_key"]], question.quiz_id, now)
             probe.probe_for_question_id = question.id
+            probe.probe_session_id = attempt.session_id
             probe.probe_reason = reason
             probes.append(probe)
         repo.save(probes)

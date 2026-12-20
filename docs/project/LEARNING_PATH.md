@@ -7,7 +7,7 @@ All paths below follow `/api/v1/subjects/{subject_id}`. Supply the owner's acces
 
 1. Submit a diagnostic answer. If the score is below 100, use the returned `attempt.attempt_id`.
 2. Call `POST /quiz-attempts/{attempt_id}/root-cause` with an empty body or `{}`. This operation returns HTTP 200 and reuses saved results on repeat calls.
-3. For each pending probe call `POST /diagnostic-quizzes/{quiz_id}/answers` with the probe question ID and choice, e.g. `{"question_id":48,"user_answer":"B"}`.
+3. For practice sessions send probe answers to the [originating session](PRACTICE_QUIZZES.md), including after completion. For each legacy pending probe call `POST /diagnostic-quizzes/{quiz_id}/answers` with the probe question ID and choice, e.g. `{"question_id":48,"user_answer":"B"}`.
 4. Refresh `GET /quiz-attempts/{attempt_id}/root-cause` using the **original** attempt ID. Check individual probe states even when a cause is already confirmed.
 5. Reload the path after each assessment.
 

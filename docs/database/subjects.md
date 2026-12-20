@@ -46,6 +46,7 @@ CREATE TABLE subjects (
 
 | Related table | Source column | Target column | Cardinality (source to target) | On delete | On update |
 |---|---|---|---|---|---|
+| [quizzes](quizzes.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [document_scans](document_scans.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [concept_nodes](concept_nodes.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
 | [concept_edges](concept_edges.md) | `subject_id` | `id` | N:1 | CASCADE | NO ACTION |
