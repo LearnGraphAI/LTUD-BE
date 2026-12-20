@@ -13,7 +13,7 @@ POST `/subjects/{subject_id}/flashcards/generate` with a required `mode` and opt
 | --- | --- | --- |
 | DOCUMENT | `scan_id` | Completed same-subject scan. Use its document-specific concept notes and formulas. |
 | SUBJECT | None | Active concepts across the subject. |
-| CONCEPT | `node_ids` | Distinct active IDs in request order, 1 to card_count. |
+| CONCEPT | `node_ids` | Distinct active IDs in request order, 1 to card_count. Request at most 5 cards per selected node and 20 in total. |
 | KNOWLEDGE_GAPS | None | GAP and FRAGILE concepts, lowest mastery first. |
 | MISTAKES | None | Concepts with incorrect or partially correct attempts, most recent error first. |
 | ROOT_CAUSE | None | Confirmed prerequisite gaps still present on the personalized learning path. |
@@ -53,7 +53,7 @@ The preview is stateless. The batch endpoint validates the submitted content as 
 
 ## Maintain saved cards
 
-All operations apply to the authenticated owner's cards, including AUTO_GRAPH. The 1–5 limit applies only to automatic generation per newly inserted node. Manual creation and the seven preview modes keep their own limits.
+All operations apply to the authenticated owner's cards, including AUTO_GRAPH. Both automatic generation and CONCEPT previews are capped at five cards per node per request. Manual creation and the other preview modes keep their own limits.
 
 - POST `/flashcards` with e.g. `{"subject_id":7,"node_id":3,"front":"What is FIFO?","back":"First in, first out."}` creates a MANUAL card and returns 201 with the full Flashcard. node_id is optional. difficulty defaults to 2 and is_suspended to false.
 - GET `/flashcards?subject_id=7&node_id=3&job_id=12` lists matching cards, newest first. Combine optional positive integer filters with is_suspended, page and limit. Use node_id to edit a whole concept, job_id for cards still linked to one graph commit. A different owner's cards never appear. Pagination counts use all active filters.

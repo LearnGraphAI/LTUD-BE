@@ -1,6 +1,6 @@
 """Swagger 2 contract for preview, batch confirmation and card maintenance."""
 
-from app.schemas.flashcard_generation_schema import CARD_LIMIT, MODES
+from app.schemas.flashcard_generation_schema import CARD_LIMIT, CONCEPT_CARD_LIMIT, MODES
 from app.schemas.graph_swagger import BOOL, ID, INTEGER, TEXT, array, envelope, obj, ref
 
 FIELDS = {"node_id": ID, "front": {**TEXT, "minLength": 1, "maxLength": 2000},
@@ -12,7 +12,8 @@ EDIT = {**FIELDS, "node_id": {**ID, "x-nullable": True}, "is_suspended": BOOL}
 FLASHCARD_DEFINITIONS = {
     "GenerateCards": {**obj({
         "mode": {**TEXT, "enum": list(MODES)},
-        "card_count": {**INTEGER, "minimum": 1, "maximum": CARD_LIMIT, "default": 5},
+        "card_count": {**INTEGER, "minimum": 1, "maximum": CARD_LIMIT, "default": 5,
+                       "description": f"CONCEPT requests allow at most {CONCEPT_CARD_LIMIT} cards per selected node."},
         "node_ids": {**array(ID, minItems=1, maxItems=CARD_LIMIT, uniqueItems=True),
                      "description": "CONCEPT only. Select at most card_count active concepts."},
         "scan_id": {**ID, "description": "Required only for DOCUMENT. Use a completed scan."},

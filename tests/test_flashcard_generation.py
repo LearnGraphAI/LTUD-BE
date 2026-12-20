@@ -136,6 +136,26 @@ def test_bad_selection(client, course, body):
     call(client, course[0], data=body, status=422)
 
 
+@pytest.mark.parametrize("node_ids,keys", [([1], ["fifo"]), ([2, 1], ["lifo", "fifo"])])
+def test_concept_preview_caps_cards_per_node(client, course, node_ids, keys):
+    limit = 5 * len(node_ids)
+    drafts = [dict(CARD, canonical_key=key, front=f"{key} question {i}")
+              for key in keys for i in range(5)]
+    with patch.object(AiService, "generate_flashcards", return_value={"cards": drafts}) as generate:
+        request = {"mode": "CONCEPT", "node_ids": node_ids, "card_count": limit + 1}
+        response = client.post(GENERATE, headers=course[0], json=request)
+        assert response.status_code == 422
+        assert response.json["code"] == "VALIDATION_ERROR"
+        assert "card_count" in response.json["errors"]
+        generate.assert_not_called()
+
+        request["card_count"] = limit
+        result = call(client, course[0], data=request)
+        assert [card["node_id"] for card in result["cards"]] == [node_id for node_id in node_ids for _ in range(5)]
+        assert generate.call_args.args[1]["card_count"] == limit
+        assert Flashcard.query.count() == 0
+
+
 def test_lesson_preserves_examples_and_excludes_private_drills(client, course):
     evidence()
     session = db.session.get(StudySession, 1)

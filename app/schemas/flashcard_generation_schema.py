@@ -7,6 +7,7 @@ from app.schemas.diagnostic_schema import identifier, text_field
 MODES = ("DOCUMENT", "SUBJECT", "CONCEPT", "KNOWLEDGE_GAPS", "MISTAKES", "ROOT_CAUSE", "STUDY_SESSION")
 CARD_LIMIT = 20
 AUTO_CARD_LIMIT = 5
+CONCEPT_CARD_LIMIT = 5
 
 
 class GenerateCards(Schema):
@@ -24,6 +25,8 @@ class GenerateCards(Schema):
         ids = data.get("node_ids", [])
         if len(ids) != len(set(ids)) or len(ids) > data["card_count"]:
             raise ValidationError("Use distinct IDs, at most card_count.", "node_ids")
+        if data["mode"] == "CONCEPT" and data["card_count"] > CONCEPT_CARD_LIMIT * len(ids):
+            raise ValidationError(f"Request at most {CONCEPT_CARD_LIMIT} cards per concept.", "card_count")
 
 
 class CardText(Schema):
