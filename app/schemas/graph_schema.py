@@ -17,6 +17,15 @@ class PresignScanUploadRequestSchema(Schema):
     file_size_bytes = fields.Integer(required=True, validate=validate.Range(min=1))
 
 
+class RenameScanRequestSchema(Schema):
+    document_title = fields.String(required=True, validate=validate.Length(min=1, max=255))
+
+    @validates("document_title")
+    def validate_title(self, value, **kwargs):
+        if not value.strip() or "\x00" in value:
+            raise ValidationError("Document title must contain text and cannot contain null characters.")
+
+
 class CommitNodeSchema(Schema):
     class Meta:
         unknown = RAISE

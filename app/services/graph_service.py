@@ -2,7 +2,7 @@ import logging
 import re
 import unicodedata
 from collections import defaultdict, deque
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import NoResultFound, SQLAlchemyError
 
 from app.extensions import db
 from app.models.learning import ConceptEdge, ConceptNode, DocumentEdge, DocumentScan, Subject
@@ -333,6 +333,34 @@ class GraphService:
         )
         detail["concepts"] = [serialize_source(s) for s in GraphRepository.list_sources(subject_id, scan_id)]
         return detail
+
+    @staticmethod
+    def rename_scan(subject_id: int, scan_id: int, actor_id: str, title: str) -> dict:
+        try:
+            subject, _, _ = GraphService._verify_subject_ownership(subject_id, actor_id)
+            GraphRepository.lock_subject(subject_id)
+            scan = GraphRepository.lock_scan(scan_id, subject_id)
+            if scan is None:
+                raise GraphServiceError("Document scan was not found", "SCAN_NOT_FOUND")
+            if scan.status != "COMPLETED":
+                raise GraphServiceError("Commit the scan first", "SCAN_NOT_COMPLETED")
+
+            if scan.title != title:
+                scan.title = title
+                subject.invalidate_summary()
+            data = {"id": scan.id, "subject_id": subject_id, "title": scan.title}
+            db.session.commit()
+            return data
+        except NoResultFound as exc:
+            db.session.rollback()
+            raise GraphServiceError("Subject was not found", "SUBJECT_NOT_FOUND") from exc
+        except GraphServiceError:
+            db.session.rollback()
+            raise
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            logger.warning("Could not update the document title due to a database error (%s)", type(exc).__name__)
+            raise GraphServiceError("Could not update document title", "DATABASE_UNAVAILABLE") from exc
 
     @staticmethod
     def delete_scan(subject_id: int, scan_id: int, actor_id: str, config: dict) -> None:

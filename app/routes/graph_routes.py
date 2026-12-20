@@ -196,6 +196,42 @@ def get_scan_detail(subject_id, scan_id):
     return GraphController.get_scan_detail(subject_id, scan_id, get_jwt_identity())
 
 
+@graph_bp.patch("/subjects/<int:subject_id>/scans/<int:scan_id>")
+@jwt_required()
+def rename_scan(subject_id, scan_id):
+    """Update the display title of a confirmed image or PDF.
+    ---
+    tags: [Graph]
+    security: [{Bearer: []}]
+    consumes: [application/json]
+    parameters:
+      - {name: subject_id, in: path, type: integer, required: true}
+      - {name: scan_id, in: path, type: integer, required: true}
+      - in: body
+        name: body
+        required: true
+        schema:
+          type: object
+          additionalProperties: false
+          required: [document_title]
+          properties:
+            document_title: {type: string, minLength: 1, maxLength: 255, example: Integrals}
+    responses:
+      200: {description: Document title updated, schema: {$ref: '#/definitions/ScanRenamedEnvelope'}}
+      400: {description: INVALID_REQUEST, schema: {$ref: '#/definitions/Envelope'}}
+      401: {description: Missing or invalid JWT, schema: {$ref: '#/definitions/Envelope'}}
+      403: {description: FORBIDDEN, schema: {$ref: '#/definitions/Envelope'}}
+      404: {description: SUBJECT_NOT_FOUND or SCAN_NOT_FOUND, schema: {$ref: '#/definitions/Envelope'}}
+      409: {description: SCAN_NOT_COMPLETED, schema: {$ref: '#/definitions/Envelope'}}
+      422: {description: VALIDATION_ERROR, schema: {$ref: '#/definitions/Envelope'}}
+      503: {description: DATABASE_UNAVAILABLE, schema: {$ref: '#/definitions/Envelope'}}
+    """
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return error_response("A JSON object is required", "INVALID_REQUEST", 400)
+    return GraphController.rename_scan(subject_id, scan_id, get_jwt_identity(), payload)
+
+
 @graph_bp.delete("/subjects/<int:subject_id>/scans/<int:scan_id>")
 @jwt_required()
 def delete_scan(subject_id, scan_id):

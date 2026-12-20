@@ -3,7 +3,9 @@ from marshmallow import ValidationError
 
 from app.controllers.graph_errors import graph_error, validation_error
 from app.services.graph_errors import GraphServiceError
-from app.schemas.graph_schema import GraphCommitRequestSchema, PresignScanUploadRequestSchema, SubmitPreviewSchema
+from app.schemas.graph_schema import (
+    GraphCommitRequestSchema, PresignScanUploadRequestSchema, RenameScanRequestSchema, SubmitPreviewSchema,
+)
 from app.services.graph_service import GraphService
 from app.services.ai_service import AiServiceError
 from app.services.subject_service import SubjectServiceError
@@ -70,6 +72,17 @@ class GraphController:
             return graph_error(exc)
         return success_response(data=data, message="Document scan loaded",
                                 headers={"Cache-Control": "private, no-store"})
+
+    @staticmethod
+    def rename_scan(subject_id: int, scan_id: int, actor_id: str, payload: dict):
+        try:
+            values = RenameScanRequestSchema().load(payload)
+            data = GraphService.rename_scan(subject_id, scan_id, actor_id, values["document_title"].strip())
+        except ValidationError as exc:
+            return validation_error(exc)
+        except GraphServiceError as exc:
+            return graph_error(exc)
+        return success_response(data=data, message="Document title updated")
 
     @staticmethod
     def delete_scan(subject_id: int, scan_id: int, actor_id: str):

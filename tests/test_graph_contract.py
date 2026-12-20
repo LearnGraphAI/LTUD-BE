@@ -3,8 +3,12 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from jsonschema import Draft4Validator, FormatChecker
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.extensions import db
+from app.models.learning import DocumentScan, Subject
 from app.services.ai_service import AiService
 from tests.test_ai_proxy import _mock_ai_response
 from tests.test_graph import _create_user_headers, _presign_scan, client
@@ -106,7 +110,66 @@ def test_real_responses_match_generated_schemas(client, scans):
     with patch.object(AiService, "summarize_subject", side_effect=synthesize):
         assert check("GET", prefix + "/summary")["cached"] is False
         assert check("GET", prefix + "/summary")["cached"] is True
+        assert check("PATCH", scan, {"document_title": " Traversal "}) == {
+            "id": scan_id, "subject_id": sid, "title": "Traversal",
+        }
+        assert check("GET", scan)["title"] == "Traversal"
+        assert check("GET", scan + "/summary")["cached"] is True
+        assert check("GET", prefix + "/summary")["cached"] is False
+        assert check("PATCH", scan, {"document_title": "Traversal"})["title"] == "Traversal"
+        assert check("GET", prefix + "/summary")["cached"] is True
     assert check("DELETE", scan) is None
+
+
+def test_rename_scan_validates_request_owner_subject_and_status(client, scans):
+    headers, sid, _, scan_id, *_ = scans
+    url = f"/api/v1/subjects/{sid}/scans/{scan_id}"
+    other = _create_user_headers(client.application, "other", "other@example.org")
+    other_sid = client.post("/api/v1/subjects", headers=headers, json={"name": "Another"}).json["data"]["id"]
+    wrong_subject = f"/api/v1/subjects/{other_sid}/scans/{scan_id}"
+    payload = {"document_title": "New title"}
+    assert client.patch(url, headers=other, json=payload).status_code == 403
+    assert client.patch(wrong_subject, headers=headers, json=payload).json["code"] == "SCAN_NOT_FOUND"
+    assert client.patch(f"/api/v1/subjects/{sid + 1000}/scans/{scan_id}", headers=headers,
+                        json=payload).json["code"] == "SUBJECT_NOT_FOUND"
+    not_completed = client.patch(url, headers=headers, json=payload)
+    assert (not_completed.status_code, not_completed.json["code"]) == (409, "SCAN_NOT_COMPLETED")
+
+    malformed = client.patch(url, headers=headers, json=[])
+    assert (malformed.status_code, malformed.json["code"]) == (400, "INVALID_REQUEST")
+    for invalid, field in [({}, "document_title"), ({"document_title": 5}, "document_title"),
+                           ({"document_title": " \t "}, "document_title"),
+                           ({"document_title": "a\x00b"}, "document_title"),
+                           ({"document_title": "a" * 256}, "document_title"),
+                           ({**payload, "storage_key": "another"}, "storage_key")]:
+        response = client.patch(url, headers=headers, json=invalid)
+        assert (response.status_code, response.json["code"]) == (422, "VALIDATION_ERROR")
+        assert isinstance(response.json["errors"][field], list)
+
+
+@pytest.mark.parametrize("mime_type", ["image/png", "application/pdf"])
+def test_rename_changes_only_title_and_invalidates_subject_summary(client, scans, mime_type):
+    headers, sid, *_ = scans
+    scan_id = _presign_scan(client, headers, sid, mime_type=mime_type)["scan_id"]
+    scan = db.session.get(DocumentScan, scan_id)
+    subject = db.session.get(Subject, sid)
+    scan.status = "COMPLETED"
+    scan.extracted_markdown = "Original content"
+    subject.summary_dirty = False
+    subject.subject_summary = {"overview": "Original"}
+    db.session.commit()
+    original_title, original_key = scan.title, scan.storage_key
+    url = f"/api/v1/subjects/{sid}/scans/{scan_id}"
+
+    with patch.object(db.session, "commit", side_effect=SQLAlchemyError):
+        failure = client.patch(url, headers=headers, json={"document_title": "Updated"})
+    assert (failure.status_code, failure.json["code"]) == (503, "DATABASE_UNAVAILABLE")
+    assert scan.title == original_title and subject.summary_dirty is False
+
+    assert client.patch(url, headers=headers, json={"document_title": "Updated"}).status_code == 200
+    assert scan.title == "Updated"
+    assert scan.storage_key == original_key and scan.extracted_markdown == "Original content"
+    assert subject.summary_dirty and subject.subject_summary is None
 
 
 def test_nested_validation_and_upstream_errors_are_safe(client, scans):

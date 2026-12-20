@@ -126,6 +126,11 @@ GRAPH_DEFINITIONS = {
     "SavedEdge": obj({**EDGE, "id": ID, "subject_id": ID, "source_node_id": ID, "target_node_id": ID}),
     "Scan": obj(SCAN),
     "ScanDetailEnvelope": envelope(obj({**CONTENT, "concepts": array(SOURCE)})),
+    "ScanRenamedEnvelope": {
+        **envelope(obj({"id": ID, "subject_id": ID, "title": TITLE})),
+        "example": {"success": True, "code": "SUCCESS", "message": "Document title updated",
+                    "data": {"id": 7, "subject_id": 3, "title": "Integrals"}, "errors": None, "meta": None},
+    },
     "GraphEnvelope": envelope(obj({**GRAPH, "scans": array(ref("Scan"))})),
     "GraphCommitEnvelope": envelope(obj({
         **GRAPH, "scan": obj(CONTENT), "warnings": array(TEXT),
