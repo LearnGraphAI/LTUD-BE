@@ -43,6 +43,7 @@ def create_app(config_override=None, log_startup=True):
     from app.routes.tutor_routes import tutor_bp
     from app.routes.flashcard_routes import flashcard_bp
     from app.routes.analytics_routes import analytics_bp
+    from app.routes.home_routes import home_bp
     from app.models.auth import AuthSession
     from app.models.user import User
     from flask_jwt_extended import get_jwt_identity
@@ -107,6 +108,7 @@ def create_app(config_override=None, log_startup=True):
     app.register_blueprint(tutor_bp, url_prefix="/api/v1")
     app.register_blueprint(flashcard_bp, url_prefix="/api/v1")
     app.register_blueprint(analytics_bp, url_prefix="/api/v1")
+    app.register_blueprint(home_bp, url_prefix="/api/v1")
 
     from app.utils.startup_logging import log_startup_status
     host = app.config.get("HOST", "127.0.0.1")
