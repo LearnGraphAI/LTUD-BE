@@ -276,8 +276,8 @@ See [Review flow](FLASHCARD_REVIEWS.md) for GET `/subjects/{subject_id}/flashcar
 | --- | --- | --- | --- |
 | POST `/flashcards` | JSON `subject_id`, `front`, `back` required; optional `node_id`, `difficulty`, `is_suspended` | 201 `CREATED`: `Flashcard` | 400 `INVALID_REQUEST`, 401, 403, 404 `SUBJECT_NOT_FOUND`, 422 |
 | GET `/flashcards` | `page` ≥1 default 1, `limit` 1–100 default 20; optional `subject_id` or `subjectId`, `node_id`, `job_id`, `is_suspended` (boolean) | 200 `SUCCESS`: `Flashcard[]`, `meta.pagination` | 401, 403, 404, 422 |
-| GET `/reviews/due` | Same pagination and optional subject filter | 200 `SUCCESS`: due, unsuspended `Flashcard[]`, `meta.pagination` | 401, 403, 404, 422 |
-| POST `/reviews/{flashcard_id}/submit` | Integer path; JSON `quality` integer 0–5, optional `request_id` | 200 `SUCCESS`: `{flashcard: Flashcard, review: ReviewSummary}` | 400, 401, 403, 404 `FLASHCARD_NOT_FOUND`, 409, 422, 503 |
+| GET `/reviews/due` | Same pagination and optional subject filter, optional boolean query `include_later_today` (default false) | 200 `SUCCESS`: due, unsuspended `Flashcard[]`, `meta.pagination` | 401, 403, 404, 422 |
+| POST `/reviews/{flashcard_id}/submit` | Integer path; JSON `quality` integer 0–5, optional `request_id` and boolean `include_later_today` (default false) | 200 `SUCCESS`: `{flashcard: Flashcard, review: ReviewSummary}` | 400, 401, 403, 404 `FLASHCARD_NOT_FOUND`, 409, 422, 503 |
 
 `subject_id` and nonnull `node_id` must be positive integers; node must belong to the subject. `front` is nonblank ≤2000 characters, `back` nonblank ≤5000; both are trimmed. `difficulty` is 1, 2 or 3 (default 2); `is_suspended` defaults false. List order is `created_at DESC, id DESC`. Due cards have `next_review_at <= now` in UTC and `is_suspended=false`. Exclude cards linked to archived nodes. Order by `next_review_at ASC, id ASC`. `ReviewSummary` has `id`, `flashcard_id`, `reviewed_at`, `quality`, `previous_interval_days`, `new_interval_days`, `ease_factor`, `repetitions`, `next_review_at`. The review updates SM-2 scheduling and the returned flashcard.
 

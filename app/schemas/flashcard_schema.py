@@ -56,6 +56,12 @@ class ReviewSubmitSchema(Schema):
 
     quality = fields.Integer(required=True, strict=True)
     request_id = fields.String(validate=validate.Regexp(r"^[A-Za-z0-9._:-]{1,128}\Z"))
+    include_later_today = fields.Raw(load_default=False)
+
+    @validates("include_later_today")
+    def validate_include_later_today(self, value, **kwargs):
+        if type(value) is not bool:
+            raise ValidationError("Expected a boolean.")
 
     @validates("quality")
     def validate_quality(self, value, **kwargs):

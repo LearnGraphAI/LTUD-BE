@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta, timezone
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from app.extensions import db
@@ -9,6 +9,7 @@ from app.schemas.flashcard_schema import serialize_flashcard
 from app.services.graph_errors import GraphServiceError
 from app.services.diagnostic_service import _owned, _rollback_on_error
 from app.services.flashcard_service import _pagination_meta, review_data
+from app.services.review_calendar import midnight_utc, reminder_settings
 from app.utils.datetime_utils import utc_now
 
 
@@ -25,13 +26,6 @@ def generation_status(actor: str, sid: int, job_id: int | None = None) -> dict:
         "generated_cards": job.generated_cards if job else 0,
         "failed_nodes": job.failed_nodes if job else 0,
     }
-
-
-def reminder(actor: str) -> dict:
-    row = repo.settings(actor)
-    if row is None:
-        return {"enabled": False, "time": "20:00", "timezone": "Asia/Ho_Chi_Minh"}
-    return {"enabled": row.enabled, "time": row.reminder_time, "timezone": row.timezone}
 
 
 @_rollback_on_error
@@ -53,12 +47,12 @@ def save_reminder(actor: str, values: dict) -> dict:
 def overview(actor: str, subject_id: int | None = None) -> dict:
     if subject_id is not None:
         _owned(actor, subject_id)
-    settings = reminder(actor)
+    settings = reminder_settings(actor)
     tz = ZoneInfo(settings["timezone"])
     now = utc_now()
     today = now.astimezone(tz).date()
     days = [today + timedelta(days=i) for i in range(9)]
-    midnight = [datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc) for day in days]
+    midnight = [midnight_utc(day, tz) for day in days]
     cards, count = repo.list_due(actor, now, 0, 5, subject_id)
     counts = repo.upcoming(actor, subject_id, now, midnight[1:])
     return {

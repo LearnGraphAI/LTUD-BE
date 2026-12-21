@@ -54,13 +54,14 @@ class FlashcardController:
         )
 
     @staticmethod
-    def list_due_reviews(page: int, limit: int, subject_id: int | None):
+    def list_due_reviews(page: int, limit: int, subject_id: int | None, include_later_today: bool):
         try:
             cards, meta = FlashcardService.list_due_reviews(
                 get_jwt_identity(),
                 page,
                 limit,
                 subject_id=subject_id,
+                include_later_today=include_later_today,
             )
         except FlashcardServiceError as exc:
             return error_response(str(exc), code=exc.code, status_code=exc.status_code, errors=exc.errors)
@@ -87,6 +88,7 @@ class FlashcardController:
                 flashcard_id,
                 values["quality"],
                 values.get("request_id"),
+                include_later_today=values["include_later_today"],
             )
         except GraphServiceError as exc:
             return graph_error(exc)

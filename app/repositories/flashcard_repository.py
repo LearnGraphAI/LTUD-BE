@@ -69,9 +69,12 @@ class FlashcardRepository:
         offset: int,
         limit: int,
         subject_id: int | None = None,
+        *,
+        before: datetime | None = None,
     ) -> tuple[list[Flashcard], int]:
         filters = FlashcardRepository.eligible(user_id, subject_id)
-        filters.append(Flashcard.next_review_at <= now)
+        filters.append(Flashcard.next_review_at < before if before is not None
+                       else Flashcard.next_review_at <= now)
         total = int(db.session.execute(select(func.count(Flashcard.id)).where(*filters)).scalar_one())
         rows = (
             db.session.execute(

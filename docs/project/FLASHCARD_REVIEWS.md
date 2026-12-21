@@ -26,7 +26,7 @@ GET `/flashcards?subject_id=7` returns paginated cards and meta.pagination.total
 
 ## 05.1 · Today
 
-GET `/reviews/overview` accepts an optional subject_id. Use due_count for the badge and empty state. The preview has at most five eligible cards in review order. A suspended card or one linked to an archived node is ineligible. Overdue cards count as due now. later_today counts future cards before the next local midnight. upcoming groups the following seven local dates and omits empty dates. reviewed_today counts distinct cards with saved events during the local day. Existing analytics still use UTC and concept-level activity.
+GET `/reviews/overview` accepts an optional subject_id. The preview has at most five eligible cards in review order. A suspended card or one linked to an archived node is ineligible. Overdue cards count as due now. later_today counts future cards before the next local midnight. upcoming groups the following seven local dates and omits empty dates. reviewed_today counts distinct cards with saved events during the local day. Existing analytics still use UTC and concept-level activity. Android displays the paginated through-today queue total on the review summary.
 
 ```json
 {
@@ -43,12 +43,13 @@ GET `/reviews/overview` accepts an optional subject_id. Use due_count for the ba
 
 - GET `/reviews/due` accepts optional subject_id and pagination. Both front and back are included. Flip locally. Keep the current batch in Android and fetch page 1 again when drained because submitting a review shrinks the queue. Use the initial total for session progress.
 - POST `/reviews/{flashcard_id}/submit` accepts integer quality 0–5. Suggested buttons are Khó 2 (failed recall), Vừa 4 and Dễ 5. The first interval is one day for all three. Different ratings update ease, repetitions and lapses. The next successful interval after one success is six days.
+- For a through-today session, send `include_later_today=true` in the list query and `"include_later_today":true` in the rating body. Eligibility includes overdue cards and cards scheduled strictly before the next local midnight in the reminder timezone, even with reminders off. With the flag omitted or false, both endpoints use the current instant. SM-2 uses the actual submission time. Through-today ratings schedule the next review no earlier than the next local midnight, including on 25-hour days.
 - Send a unique request_id per action, reusing it on transport retry. This optional string accepts 1–128 ASCII letters, digits, dot, underscore, colon or hyphen. A matching replay returns 200 with the original review event and current card. Reusing the key with another card or quality returns 409 REVIEW_REQUEST_CONFLICT. Without a key an immediate second submission receives 409 FLASHCARD_NOT_DUE.
 - A new rating returns 409 for FLASHCARD_SUSPENDED, NODE_ARCHIVED or FLASHCARD_NOT_DUE. A successful event and SM-2 update commit together. No concept mastery changes. Use data.review.quality and next_review_at for completion, then refresh overview.
 - GET `/reviews/history` accepts optional subject_id, page (1–1000000) and limit (1–100, default 20). Returns review events ordered by reviewed_at then id descending with meta.pagination. History begins at upgrade. Deleting a card removes its events.
 
 ```json
-{"quality":4,"request_id":"review-285"}
+{"quality":4,"request_id":"review-285","include_later_today":true}
 ```
 
 ## 05.5 · Local reminders

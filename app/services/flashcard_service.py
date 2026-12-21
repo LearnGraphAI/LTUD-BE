@@ -7,6 +7,7 @@ from app.repositories import diagnostic_repository, flashcard_source_repository
 from app.repositories.flashcard_repository import FlashcardRepository
 from app.schemas.flashcard_schema import serialize_flashcard
 from app.services.graph_errors import GraphServiceError
+from app.services.review_calendar import next_midnight_utc
 from app.utils.datetime_utils import utc_now, iso_utc
 
 
@@ -164,6 +165,8 @@ class FlashcardService:
         page: int,
         limit: int,
         subject_id: int | None = None,
+        *,
+        include_later_today: bool = False,
     ) -> tuple[list[Flashcard], dict]:
         if subject_id is not None:
             FlashcardService._require_owned_subject(subject_id, actor_id)
@@ -174,12 +177,14 @@ class FlashcardService:
             offset=(page - 1) * limit,
             limit=limit,
             subject_id=subject_id,
+            before=next_midnight_utc(actor_id, current_time) if include_later_today else None,
         )
         return rows, _pagination_meta(page, limit, total)
 
     @staticmethod
     def submit_review(actor_id: str, flashcard_id: int, quality: int,
-                      request_id: str | None = None) -> tuple[dict, dict]:
+                      request_id: str | None = None, *,
+                      include_later_today: bool = False) -> tuple[dict, dict]:
         try:
             # The subject lock also serializes graph archival and card edits.
             if request_id:
@@ -204,10 +209,15 @@ class FlashcardService:
                     raise GraphServiceError("Flashcard is suspended", "FLASHCARD_SUSPENDED")
                 if card.node_id is not None and not FlashcardRepository.get_concept_node(card.node_id):
                     raise GraphServiceError("Concept is archived", "NODE_ARCHIVED")
-                if card.next_review_at > now:
+                cutoff = next_midnight_utc(actor_id, now) if include_later_today else None
+                not_due = card.next_review_at >= cutoff if cutoff is not None else card.next_review_at > now
+                if not_due:
                     raise GraphServiceError("Flashcard is not due", "FLASHCARD_NOT_DUE")
                 previous = card.interval_days
                 changes = apply_sm2(card.repetitions, previous, card.ease_factor, card.lapses, quality, now)
+                if cutoff is not None:
+                    # A 25-hour local day can keep a 24-hour interval in today's queue.
+                    changes["next_review_at"] = max(changes["next_review_at"], cutoff)
                 for key, value in changes.items():
                     setattr(card, key, value)
                 event = FlashcardReview(

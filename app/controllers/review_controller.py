@@ -9,6 +9,7 @@ from app.schemas.diagnostic_schema import MAX_ID
 from app.schemas.review_schema import GenerationScope, HistoryScope, Reminder, ReviewScope
 from app.services import review_service
 from app.services.graph_errors import GraphServiceError
+from app.services.review_calendar import reminder_settings
 from app.utils.response import success_response
 
 
@@ -41,7 +42,7 @@ def reminder(actor):
         raise ValidationError("Unexpected query parameter.")
     if request.method == "PUT":
         return success_response(review_service.save_reminder(actor, Reminder().load(request.get_json())))
-    return success_response(review_service.reminder(actor))
+    return success_response(reminder_settings(actor))
 
 
 @_endpoint

@@ -317,6 +317,75 @@ def test_calendar_and_history(client, course):
     assert client.get(REMINDER, headers=h).json["data"] == off
 
 
+def test_today_review_lists_and_saves_through_local_midnight(client, course):
+    h = course[0]
+    now = datetime(2026, 12, 20, 16, 30, tzinfo=timezone.utc)
+    cutoff = datetime(2026, 12, 20, 17, tzinfo=timezone.utc)
+    assert client.put(REMINDER, headers=h, json=SETTINGS).status_code == 200
+    overdue, due_now, later, tomorrow, suspended = [make_card(client, h) for _ in range(5)]
+    for card_id, due_at in zip((overdue, due_now, later, tomorrow, suspended),
+                               (now - timedelta(days=1), now, cutoff - timedelta(milliseconds=1), cutoff, now)):
+        db.session.get(Flashcard, card_id).next_review_at = due_at
+    db.session.get(Flashcard, suspended).is_suspended = True
+    db.session.commit()
+
+    due = REVIEWS + "/due?subject_id=1"
+    today = due + "&include_later_today=true"
+    other = _create_user_headers(client.application, "other", "other@example.test")
+    with patch("app.services.flashcard_service.utc_now", return_value=now):
+        spec = client.get("/apispec_1.json").json["paths"]
+        due_params = spec[REVIEWS + "/due"]["get"]["parameters"]
+        submit_params = spec[REVIEWS + "/{flashcard_id}/submit"]["post"]["parameters"]
+        assert any(field["name"] == "include_later_today" and field["type"] == "boolean" for field in due_params)
+        assert next(field for field in submit_params if field["in"] == "body")["schema"]["properties"][
+            "include_later_today"]["type"] == "boolean"
+        assert client.get(today).status_code == 401
+        assert client.get(today, headers=other).status_code == 403
+        assert review(client, other, later, include_later_today=True).status_code == 403
+        assert client.get(due + "&include_later_today=1", headers=h).status_code == 422
+        for invalid in ("true", 1, None):
+            assert review(client, h, later, include_later_today=invalid).status_code == 422
+        for url in (due, due + "&include_later_today=false"):
+            assert [entry["id"] for entry in client.get(url, headers=h).json["data"]] == [overdue, due_now]
+
+        first_page = client.get(today + "&limit=2", headers=h).json
+        assert [entry["id"] for entry in first_page["data"]] == [overdue, due_now]
+        assert first_page["meta"]["pagination"]["total_items"] == 3
+        assert first_page["meta"]["pagination"]["has_next"]
+        assert [entry["id"] for entry in client.get(today + "&limit=2&page=2", headers=h).json["data"]] == [later]
+
+        assert review(client, h, later).json["code"] == "FLASHCARD_NOT_DUE"
+        assert review(client, h, tomorrow, include_later_today=True).json["code"] == "FLASHCARD_NOT_DUE"
+        assert review(client, h, suspended, include_later_today=True).json["code"] == "FLASHCARD_SUSPENDED"
+        for card_id in (overdue, due_now, later):
+            result = review(client, h, card_id, include_later_today=True)
+            assert result.status_code == 200
+            assert result.json["data"]["review"]["reviewed_at"] == "2026-12-20T16:30:00.000Z"
+            assert result.json["data"]["flashcard"]["next_review_at"] == "2026-12-21T16:30:00.000Z"
+        assert client.get(today, headers=h).json["data"] == []
+        assert FlashcardReview.query.count() == 3
+
+
+def test_today_review_does_not_requeue_on_a_25_hour_day(client, course):
+    h = course[0]
+    now = datetime(2026, 11, 1, 4, 15, tzinfo=timezone.utc)
+    assert client.put(REMINDER, headers=h, json=SETTINGS | {
+        "enabled": False, "timezone": "America/New_York",
+    }).status_code == 200
+    cid = make_card(client, h)
+    db.session.get(Flashcard, cid).next_review_at = datetime(2026, 11, 2, 4, 30, tzinfo=timezone.utc)
+    db.session.commit()
+    with patch("app.services.flashcard_service.utc_now", return_value=now):
+        queue = REVIEWS + "/due?include_later_today=true"
+        assert [entry["id"] for entry in client.get(queue, headers=h).json["data"]] == [cid]
+        result = review(client, h, cid, include_later_today=True)
+        assert result.status_code == 200
+        assert result.json["data"]["review"]["next_review_at"] == "2026-11-02T05:00:00.000Z"
+        assert client.get(queue, headers=h).json["data"] == []
+        assert review(client, h, cid, include_later_today=True).json["code"] == "FLASHCARD_NOT_DUE"
+        assert FlashcardReview.query.count() == 1
+
+
 def test_scope_validation_and_swagger(client, course):
     h = course[0]
     other = _create_user_headers(client.application, "other", "other@example.test")

@@ -176,7 +176,7 @@ def list_flashcards():
 @flashcard_bp.route("/reviews/due", methods=["GET"])
 @jwt_required()
 def list_due_reviews():
-    """Fetch due flashcards whose next_review_at is at or before the current time.
+    """Fetch flashcards due now or through the end of the reminder timezone's local day.
     ---
     tags: [Reviews]
     security: [{Bearer: []}]
@@ -186,6 +186,7 @@ def list_due_reviews():
       - {name: subjectId, in: query, type: integer, required: false, minimum: 1, description: Alias for subject_id}
       - {name: page, in: query, type: integer, required: false, default: 1, minimum: 1}
       - {name: limit, in: query, type: integer, required: false, default: 20, minimum: 1, maximum: 100}
+      - {name: include_later_today, in: query, type: boolean, required: false, default: false, description: Include cards due before the next local midnight in the account reminder timezone}
     responses:
       200: {description: Paginated due flashcards, schema: {$ref: '#/definitions/FlashcardListEnvelope'}}
       401: {description: Unauthorized, schema: {$ref: '#/definitions/Envelope'}}
@@ -197,9 +198,10 @@ def list_due_reviews():
         page = _query_int("page", 1, 1)
         limit = _query_int("limit", 20, 1, 100)
         subject_id = _subject_id_param()
+        include_later_today = _bool_param("include_later_today") is True
     except ValueError as exc:
         return error_response("Invalid query parameters", "VALIDATION_ERROR", 422, {"query": [str(exc)]})
-    return FlashcardController.list_due_reviews(page, limit, subject_id)
+    return FlashcardController.list_due_reviews(page, limit, subject_id, include_later_today)
 
 
 @flashcard_bp.route("/reviews/<int:flashcard_id>/submit", methods=["POST"])
@@ -223,6 +225,7 @@ def submit_review(flashcard_id: int):
           properties:
             quality: {type: integer, minimum: 0, maximum: 5, description: SM-2 recall quality rating 0-5}
             request_id: {type: string, minLength: 1, maxLength: 128, example: review-285, description: Reuse on retry}
+            include_later_today: {type: boolean, default: false, description: Accept cards due before the next local midnight in the account reminder timezone}
     responses:
       200: {description: Updated flashcard and SM-2 summary, schema: {$ref: '#/definitions/ReviewSubmitEnvelope'}}
       400: {description: Malformed or non-JSON request, schema: {$ref: '#/definitions/Envelope'}}
